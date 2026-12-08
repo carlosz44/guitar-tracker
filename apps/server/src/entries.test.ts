@@ -4,13 +4,14 @@ import { describe, expect, it } from "vitest";
 import { validEnv } from "./test/env";
 
 const serverRoot = fileURLToPath(new URL("..", import.meta.url));
+const spawnTimeout = 20_000;
 
 function runEntry(entry: string, env: Record<string, string>) {
   return spawnSync(process.execPath, ["--import", "tsx", `src/${entry}.ts`], {
     cwd: serverRoot,
     env: { PATH: process.env.PATH ?? "", ...env },
     encoding: "utf8",
-    timeout: 20_000,
+    timeout: spawnTimeout,
   });
 }
 
@@ -21,7 +22,7 @@ const cases = [
   { entry: "backup-now", drop: "R2_SECRET_ACCESS_KEY" },
 ] as const;
 
-describe("process entries", () => {
+describe("process entries", { timeout: spawnTimeout + 5_000 }, () => {
   for (const { entry, drop } of cases) {
     it(`AC-15: ${entry} exits on startup naming a missing ${drop}, without a stack trace`, () => {
       const { [drop]: _dropped, ...env } = validEnv;
