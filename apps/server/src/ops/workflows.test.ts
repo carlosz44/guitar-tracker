@@ -9,13 +9,12 @@ interface Step {
   name?: string;
   uses?: string;
   run?: string;
-  with?: Record<string, string | boolean>;
-  env?: Record<string, string>;
 }
 interface Job {
   needs?: string | string[];
-  if?: string;
   uses?: string;
+  with?: Record<string, string | boolean>;
+  secrets?: Record<string, string>;
   permissions?: Record<string, string>;
   services?: Record<string, { image: string }>;
   steps?: Step[];
@@ -39,11 +38,10 @@ function job(workflow: Workflow, name: string): Job {
   return found;
 }
 
-function runOf(steps: Step[] | undefined, name: string) {
-  const step = steps?.find((candidate) => candidate.name === name);
-  if (!step?.run) throw new Error(`step ${name} missing`);
-  return step.run;
-}
+const deployJob = job(deploy, "deploy");
+const config = String(deployJob.with?.config ?? "")
+  .trim()
+  .split("\n");
 
 describe("workflows", () => {
   it("AC-9: never run on pull_request_target", () => {
@@ -67,76 +65,44 @@ describe("workflows", () => {
     }
   });
 
-  it("AC-9: nothing is built or deployed unless the previous job passed", () => {
-    expect(job(deploy, "build").needs).toBe("test");
-    expect(job(deploy, "deploy").needs).toBe("build");
+  it("009 AC-1: builds and deploys through infra-home's workflow only after the tests pass", () => {
+    expect(deployJob.needs).toBe("test");
+    expect(deployJob.uses).toBe("carlosz44/infra-home/.github/workflows/deploy.yml@main");
+    expect(deployJob.with?.app).toBe("guitar-tracker");
+    expect(deployJob.with?.["compose-file"]).toBe("deploy/compose.prod.yml");
   });
 
-  it("deploys only once the DEPLOY_ENABLED repo variable is true", () => {
-    expect(job(deploy, "deploy").if).toBe("vars.DEPLOY_ENABLED == 'true'");
-  });
-
-  it("AC-9: pushes the image to GHCR tagged with the commit SHA and latest", () => {
-    const push = job(deploy, "build").steps?.find((step) =>
-      step.uses?.startsWith("docker/build-push-action"),
-    );
-    expect(push?.with?.push).toBe(true);
-    const tags = String(push?.with?.tags).trim().split("\n");
+  it("009 AC-1: deploys only once the DEPLOY_ENABLED repo variable is true", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expressions, not JS templates.
-    expect(tags).toEqual(["${{ env.IMAGE }}:${{ github.sha }}", "${{ env.IMAGE }}:latest"]);
+    expect(deployJob.with?.deploy).toBe("${{ vars.DEPLOY_ENABLED == 'true' }}");
   });
 
-  it("AC-9: deploys that exact image, migrating before replacing the containers", () => {
-    const steps = job(deploy, "deploy").steps;
-    expect(runOf(steps, "Write .env from secrets")).toContain('IMAGE_TAG=%s\\n\' "$GITHUB_SHA"');
-    const script = runOf(steps, "Pull, migrate and start");
-    const lines = script.split("\n").map((line) => line.trim());
-    const order = [
-      "docker login ghcr.io",
-      "docker compose -f compose.prod.yml pull",
-      "docker logout ghcr.io",
-      "docker compose -f compose.prod.yml up -d --wait db",
-      "docker compose -f compose.prod.yml run --rm api node apps/server/dist/migrate.js",
-      "docker compose -f compose.prod.yml up -d --remove-orphans",
-    ].map((command) => lines.findIndex((line) => line.startsWith(command)));
-    expect(order.every((position) => position >= 0)).toBe(true);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(script).toContain("set -euo pipefail");
+  it("passes the deploy secrets by name and nothing else", () => {
+    const names = ["APP_URL", "DEPLOY_HOST", "DEPLOY_KNOWN_HOSTS", "DEPLOY_SSH_KEY", "ENV_FILE"];
+    expect(Object.keys(deployJob.secrets ?? {}).sort()).toEqual(names);
+    for (const name of names) {
+      expect(deployJob.secrets?.[name]).toBe(`\${{ secrets.${name} }}`);
+    }
   });
 
-  it("AC-9: finishes only after /api/health answers, with retries", () => {
-    const check = runOf(job(deploy, "deploy").steps, "Health check");
-    expect(check).toContain('curl -fsS --max-time 5 "$APP_URL/api/health"');
-    expect(check).toMatch(/for attempt in \$\(seq 1 10\)/);
-    expect(check.trim().endsWith("exit 1")).toBe(true);
-  });
-
-  it("scopes tokens: only build can push packages, deploy can only read", () => {
+  it("scopes tokens: the deploy job may push packages and request an OIDC token for the tailnet", () => {
     expect(deploy.permissions).toEqual({ contents: "read" });
     expect(ci.permissions).toEqual({ contents: "read" });
-    expect(job(deploy, "build").permissions).toEqual({ contents: "read", packages: "write" });
-    expect(job(deploy, "deploy").permissions).toEqual({ contents: "read", packages: "read" });
+    expect(deployJob.permissions).toEqual({
+      contents: "read",
+      packages: "write",
+      "id-token": "write",
+    });
   });
 
-  it("pins the host key instead of trusting it on first use", () => {
-    const ssh = runOf(job(deploy, "deploy").steps, "Configure SSH (pinned host key)");
-    expect(ssh).toContain("StrictHostKeyChecking yes");
-    expect(ssh).toContain('"$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts');
-    expect(ssh).not.toContain("ssh-keyscan");
-  });
-
-  it("writes .env with owner-only permissions and an URL-encoded database password", () => {
-    const write = runOf(job(deploy, "deploy").steps, "Write .env from secrets");
-    expect(write).toContain("umask 077");
-    expect(write).toContain("encodeURIComponent(process.env.POSTGRES_PASSWORD)");
-  });
-
-  it("005 AC-16: passes the Claude key from secrets and the monthly budget", () => {
-    const step = job(deploy, "deploy").steps?.find((s) => s.name === "Write .env from secrets");
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expressions, not JS templates.
-    expect(step?.env?.ANTHROPIC_API_KEY).toBe("${{ secrets.ANTHROPIC_API_KEY }}");
-    const write = runOf(job(deploy, "deploy").steps, "Write .env from secrets");
-    expect(write).toContain("ANTHROPIC_API_KEY=%s");
-    expect(write).toContain("LLM_MONTHLY_BUDGET_USD=%s");
+  it("writes the production runtime config and the monthly LLM budget from the repo variable", () => {
+    expect(config).toEqual([
+      "NODE_ENV=production",
+      "LOG_LEVEL=info",
+      "PORT=3000",
+      "DEFAULT_TIMEZONE=America/Lima",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub Actions expressions, not JS templates.
+      "LLM_MONTHLY_BUDGET_USD=${{ vars.LLM_MONTHLY_BUDGET_USD || '10' }}",
+    ]);
   });
 });

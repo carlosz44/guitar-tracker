@@ -6,37 +6,44 @@ x-logging: &logging
     max-size: "10m"
     max-file: "3"
 
+x-app: &app
+  image: ghcr.io/carlosz44/guitar-tracker:${IMAGE_TAG:-latest}
+  env_file: .env
+  logging: *logging
+  depends_on:
+    db:
+      condition: service_healthy
+
 services:
   api:
-    image: ghcr.io/carlosz44/guitar-tracker:${IMAGE_TAG:-latest}
+    <<: *app
     command: ["node", "apps/server/dist/api.js"]
-    env_file: .env
     environment:
       NODE_OPTIONS: "--max-old-space-size=192"
+    ports: ["3001:3000"]
     mem_limit: 256m
     restart: unless-stopped
-    logging: *logging
-    depends_on:
-      db:
-        condition: service_healthy
-    networks:
-      default: {}
-      edge:
-        aliases: [guitar-tracker-api]
 
   worker:
-    image: ghcr.io/carlosz44/guitar-tracker:${IMAGE_TAG:-latest}
+    <<: *app
     command: ["node", "apps/server/dist/worker.js"]
-    env_file: .env
     environment:
       NODE_OPTIONS: "--max-old-space-size=160"
     mem_limit: 384m
     restart: unless-stopped
     stop_grace_period: 40s
-    logging: *logging
-    depends_on:
-      db:
-        condition: service_healthy
+
+  migrate:
+    <<: *app
+    profiles: [deploy]
+    command: ["node", "apps/server/dist/migrate.js"]
+    mem_limit: 256m
+
+  backup:
+    <<: *app
+    profiles: [deploy]
+    command: ["node", "apps/server/dist/backup-now.js"]
+    mem_limit: 256m
 
   db:
     image: postgres:16-alpine
@@ -64,7 +71,3 @@ services:
 
 volumes:
   db_data:
-
-networks:
-  edge:
-    external: true

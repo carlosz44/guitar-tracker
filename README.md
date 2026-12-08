@@ -2,7 +2,7 @@
 
 A personal guitar practice app: a lesson log with the teacher's files, practice topics, a guided practice timer, weekly plans, Telegram reminders and Claude-drafted lesson notes.
 
-It runs at `ds.<domain>` as an installable PWA. The UI is in Spanish.
+It runs on a home server at `shed.home.<domain>` as an installable PWA. The UI is in Spanish.
 
 Product, domain model, architecture, decisions and specs are kept outside this repo.
 
