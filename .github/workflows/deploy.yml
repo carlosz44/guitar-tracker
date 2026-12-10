@@ -35,6 +35,8 @@ jobs:
         DEFAULT_TIMEZONE=America/Lima
         LLM_MONTHLY_BUDGET_USD=${{ vars.LLM_MONTHLY_BUDGET_USD || '10' }}
     secrets:
+      TS_CLIENT_ID: ${{ secrets.TS_CLIENT_ID }}
+      TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

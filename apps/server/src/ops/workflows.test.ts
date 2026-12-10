@@ -78,7 +78,15 @@ describe("workflows", () => {
   });
 
   it("passes the deploy secrets by name and nothing else", () => {
-    const names = ["APP_URL", "DEPLOY_HOST", "DEPLOY_KNOWN_HOSTS", "DEPLOY_SSH_KEY", "ENV_FILE"];
+    const names = [
+      "APP_URL",
+      "DEPLOY_HOST",
+      "DEPLOY_KNOWN_HOSTS",
+      "DEPLOY_SSH_KEY",
+      "ENV_FILE",
+      "TS_AUDIENCE",
+      "TS_CLIENT_ID",
+    ];
     expect(Object.keys(deployJob.secrets ?? {}).sort()).toEqual(names);
     for (const name of names) {
       expect(deployJob.secrets?.[name]).toBe(`\${{ secrets.${name} }}`);
