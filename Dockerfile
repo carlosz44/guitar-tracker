@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-# pg_dump must match the postgres:16 server, and Alpine 3.24 is the last with postgresql16-client.
-FROM node:24-alpine3.24 AS base
+# pg_dump must match the postgres:19 server, and Alpine 3.25 is the first with postgresql19-client.
+FROM node:24-alpine3.25 AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 RUN corepack enable
 WORKDIR /repo
@@ -15,8 +15,8 @@ RUN pnpm build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter @ds/server deploy --prod /out/server
 
-FROM node:24-alpine3.24 AS runtime
-RUN apk add --no-cache postgresql16-client
+FROM node:24-alpine3.25 AS runtime
+RUN apk add --no-cache postgresql19-client
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out/server/package.json apps/server/package.json

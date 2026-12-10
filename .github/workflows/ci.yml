@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: guitartracker
           POSTGRES_USER: guitartracker
@@ -35,12 +35,14 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - name: Install pg_dump 16 (backup tests)
+      - name: Install pg_dump 19 (backup tests)
         run: |
-          if ! pg_dump --version 2>/dev/null | grep -q ' 16\.'; then
+          if ! pg_dump --version 2>/dev/null | grep -q ' 19\.'; then
             sudo apt-get update -qq
-            sudo apt-get install -y -qq postgresql-client-16
-            echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+            sudo apt-get install -y -qq postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y -qq postgresql-client-19
+            echo "/usr/lib/postgresql/19/bin" >> "$GITHUB_PATH"
           fi
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
@@ -53,7 +55,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: guitartracker
           POSTGRES_USER: guitartracker

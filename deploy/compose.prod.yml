@@ -46,7 +46,7 @@ services:
     mem_limit: 256m
 
   db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     command:
       - postgres
       - -c
@@ -60,7 +60,7 @@ services:
       POSTGRES_USER: guitartracker
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - db_data:/var/lib/postgresql
     mem_limit: 256m
     restart: unless-stopped
     logging: *logging

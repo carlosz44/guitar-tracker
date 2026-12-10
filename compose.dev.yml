@@ -1,7 +1,7 @@
 name: guitar-tracker-dev
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: guitartracker
       POSTGRES_USER: guitartracker
@@ -9,7 +9,7 @@ services:
     ports:
       - "5433:5432"
     volumes:
-      - db_data:/var/lib/postgresql/data
+      - db_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U guitartracker"]
       interval: 2s

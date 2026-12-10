@@ -54,11 +54,11 @@ describe("workflows", () => {
     expect(deploy.on).toEqual({ push: { branches: ["main"] }, workflow_dispatch: null });
   });
 
-  it("AC-9: lint, typecheck and tests (against Postgres 16) gate the build", () => {
+  it("AC-9: lint, typecheck and tests (against Postgres 19) gate the build", () => {
     expect(job(deploy, "test").uses).toBe("./.github/workflows/ci.yml");
     expect(ci.on).toHaveProperty("workflow_call");
     const test = job(ci, "test");
-    expect(test.services?.postgres?.image).toBe("postgres:16-alpine");
+    expect(test.services?.postgres?.image).toBe("postgres:19-alpine");
     const commands = test.steps?.map((step) => step.run) ?? [];
     for (const command of ["pnpm lint", "pnpm typecheck", "pnpm test"]) {
       expect(commands).toContain(command);

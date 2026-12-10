@@ -27,7 +27,7 @@ Setup: Node 24 (`nvm use`), pnpm via corepack (`corepack enable`), Docker runnin
 - `pnpm typecheck`
 - `pnpm build`: web (Vite) and server (tsup)
 - `pnpm db:generate` (drizzle-kit, after schema changes), `pnpm db:migrate`
-- `pnpm backup:now`: one backup to R2 right away. Needs real `R2_*` values and a local `pg_dump` ≥ 16 (`brew install libpq`)
+- `pnpm backup:now`: one backup to R2 right away. Needs real `R2_*` values and a local `pg_dump` ≥ 19 (`brew install libpq`)
 - `pnpm --filter @ds/web icons`: regenerate PWA icons after changing `apps/web/public/icon.svg`
 
 ## Conventions
