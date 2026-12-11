@@ -232,7 +232,7 @@ describe("drafts", () => {
     });
   });
 
-  it("reading a draft locked a minute past its job's limit marks it failed, so the page stops waiting", async () => {
+  it("reading a draft whose job is lost marks it failed, so the page stops waiting: running a minute past its limit, or queued for 15 minutes", async () => {
     const topic = await seedTopic(db, carlos.userId);
     const running = await queueDraft(
       db,
@@ -250,7 +250,12 @@ describe("drafts", () => {
 
     const lesson = await seedLesson(db, carlos.userId);
     const queued = await queueDraft(db, carlos.userId, { type: "lesson", id: lesson.id });
-    await ageDraft(queued.id, 11.5);
+    await ageDraft(queued.id, 14);
+    expect((await bodyOf(call("GET", `/lessons/${lesson.id}`))).draft).toEqual({
+      id: queued.id,
+      status: "queued",
+    });
+    await ageDraft(queued.id, 15.5);
     expect((await bodyOf(call("GET", `/lessons/${lesson.id}`))).draft).toEqual({
       id: queued.id,
       status: "failed",

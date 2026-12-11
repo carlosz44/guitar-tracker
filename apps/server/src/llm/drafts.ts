@@ -5,12 +5,12 @@ import {
   type LessonDraftPayload,
   llmErrors,
 } from "@ds/shared";
-import { and, desc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Clock } from "../clock";
 import type { Database, Tx } from "../db/client";
 import { lessons, llmDrafts, teacherQuestions, topics } from "../db/schema";
-import { type JobQueue, QUEUES, staleAfterSeconds } from "../jobs/boss";
+import { type JobQueue, lostJob, QUEUES } from "../jobs/boss";
 import { assertCanCall, type LlmSettings } from "./usage";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,16 +37,7 @@ function releaseStale(db: Database | Tx, kind: DraftKind, where: SQL | undefined
   return db
     .update(llmDrafts)
     .set({ status: "failed", error: "stale" })
-    .where(
-      and(
-        where,
-        inArray(llmDrafts.status, ["queued", "running"]),
-        lt(
-          llmDrafts.updatedAt,
-          sql`now() - make_interval(secs => ${staleAfterSeconds(QUEUE_FOR[kind])})`,
-        ),
-      ),
-    )
+    .where(and(where, lostJob(QUEUE_FOR[kind], llmDrafts.status, llmDrafts.updatedAt)))
     .returning();
 }
 

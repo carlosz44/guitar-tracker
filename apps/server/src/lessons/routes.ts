@@ -178,7 +178,7 @@ export function createLessonRoutes(deps: FileDeps & LlmRouteDeps) {
         .from(lessonFiles)
         .where(and(eq(lessonFiles.userId, userId), eq(lessonFiles.lessonId, lesson.id)));
       const deletes = await Promise.allSettled(files.map(({ key }) => deps.storage.delete(key)));
-      // A file row goes only once its object is gone, so no row points at a missing object.
+      // A file row goes only after its object, so a retry still finds every object left in storage.
       const gone = files.filter((_, i) => deletes[i]?.status === "fulfilled").map(({ id }) => id);
       if (gone.length > 0) {
         await db

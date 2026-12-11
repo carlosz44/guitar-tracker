@@ -269,30 +269,26 @@ describe("editing", () => {
     expect((await bodyOf(call("GET", "/plans/current"))).plan.llmStatus).toBe("running");
   });
 
-  it("keeps a plan locked within its job's 5-minute limit, and frees it on the next read a minute past it", async () => {
+  it("frees a plan on the next read once its job is lost: running a minute past its 5-minute limit, or queued for 15 minutes", async () => {
     await seedTopics();
     const plan = await build();
-    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
-    await db
-      .update(weeklyPlans)
-      .set({ llmStatus: "running", updatedAt: minutesAgo(4) })
-      .where(eq(weeklyPlans.id, plan.id));
-    expect((await bodyOf(call("GET", "/plans/current"))).plan.llmStatus).toBe("running");
+    const lock = (llmStatus: "queued" | "running", minutesAgo: number) =>
+      db
+        .update(weeklyPlans)
+        .set({ llmStatus, updatedAt: new Date(Date.now() - minutesAgo * 60_000) })
+        .where(eq(weeklyPlans.id, plan.id));
 
-    const stalled = minutesAgo(6.5);
-    await db
-      .update(weeklyPlans)
-      .set({ llmStatus: "running", updatedAt: stalled })
-      .where(eq(weeklyPlans.id, plan.id));
+    await lock("running", 4);
+    expect((await bodyOf(call("GET", "/plans/current"))).plan.llmStatus).toBe("running");
+    await lock("running", 6.5);
     expect((await bodyOf(call("GET", "/plans/current"))).plan).toMatchObject({
       llmStatus: "failed",
       llmError: "stale",
     });
 
-    await db
-      .update(weeklyPlans)
-      .set({ llmStatus: "queued", updatedAt: stalled })
-      .where(eq(weeklyPlans.id, plan.id));
+    await lock("queued", 14);
+    expect((await bodyOf(call("GET", `/plans/${plan.id}`))).plan.llmStatus).toBe("queued");
+    await lock("queued", 15.5);
     expect((await bodyOf(call("GET", `/plans/${plan.id}`))).plan.llmStatus).toBe("failed");
     const response = await call("PUT", `/plans/${plan.id}/days`, {
       days: [{ date: "2026-10-01", items: plain(plan.days[0] as Day) }],

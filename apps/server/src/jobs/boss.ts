@@ -1,3 +1,5 @@
+import { and, eq, lt, or, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { PgBoss, type Queue } from "pg-boss";
 
 export const QUEUES = {
@@ -36,8 +38,16 @@ export const QUEUE_OPTIONS: Record<QueueName, Omit<Queue, "name"> & { expireInSe
   [QUEUES.weeklyPlan]: { retryLimit: 0, expireInSeconds: 5 * 60 },
 };
 
-// pg-boss aborts a job at its time limit, so work still locked a minute past it has lost its job.
-export const staleAfterSeconds = (queue: QueueName) => QUEUE_OPTIONS[queue].expireInSeconds + 60;
+const olderThan = (column: AnyPgColumn, seconds: number) =>
+  lt(column, sql`now() - make_interval(secs => ${seconds})`);
+
+// pg-boss times a job only once it runs, so a queued row gets a flat 15 minutes before it is lost.
+export function lostJob(queue: QueueName, status: AnyPgColumn, updatedAt: AnyPgColumn) {
+  return or(
+    and(eq(status, "running"), olderThan(updatedAt, QUEUE_OPTIONS[queue].expireInSeconds + 60)),
+    and(eq(status, "queued"), olderThan(updatedAt, 15 * 60)),
+  );
+}
 
 export function createBoss(connectionString: string, role: "worker" | "api" = "worker") {
   return new PgBoss({
