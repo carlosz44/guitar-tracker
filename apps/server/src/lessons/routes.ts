@@ -174,13 +174,22 @@ export function createLessonRoutes(deps: FileDeps & LlmRouteDeps) {
       const lesson = await findLesson(db, userId, c.req.valid("param").id);
       if (!lesson) return c.json({ error: "not_found" as const }, 404);
       const files = await db
-        .select({ key: lessonFiles.r2Key })
+        .select({ id: lessonFiles.id, key: lessonFiles.r2Key })
         .from(lessonFiles)
         .where(and(eq(lessonFiles.userId, userId), eq(lessonFiles.lessonId, lesson.id)));
-      try {
-        await Promise.all(files.map(({ key }) => deps.storage.delete(key)));
-      } catch {
-        deps.logger.error({ lessonId: lesson.id }, "deleting lesson files from storage failed");
+      const deletes = await Promise.allSettled(files.map(({ key }) => deps.storage.delete(key)));
+      // A file row goes only once its object is gone, so no row points at a missing object.
+      const gone = files.filter((_, i) => deletes[i]?.status === "fulfilled").map(({ id }) => id);
+      if (gone.length > 0) {
+        await db
+          .delete(lessonFiles)
+          .where(and(eq(lessonFiles.userId, userId), inArray(lessonFiles.id, gone)));
+      }
+      if (gone.length < files.length) {
+        deps.logger.error(
+          { lessonId: lesson.id, failed: files.length - gone.length },
+          "deleting lesson files from storage failed",
+        );
         return c.json({ error: "storage_unavailable" as const }, 502);
       }
       await deleteDrafts(db, userId, "lesson", lesson.id);

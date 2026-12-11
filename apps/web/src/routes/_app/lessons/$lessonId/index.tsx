@@ -160,7 +160,11 @@ function DeleteLessonButton({ lessonId, fileCount }: { lessonId: string; fileCou
       await queryClient.invalidateQueries({ queryKey: ["lessons"] });
       await navigate({ to: "/lessons" });
     },
-    onError: (error) => toast.error(errorMessage(error, es.lessonPage.deleteError)),
+    onError: (error) => {
+      toast.error(errorMessage(error, es.lessonPage.deleteError));
+      // A failed delete may still have removed some of the files.
+      void queryClient.invalidateQueries({ queryKey: ["lessons"] });
+    },
   });
 
   return (

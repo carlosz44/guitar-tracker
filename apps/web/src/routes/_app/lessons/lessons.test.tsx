@@ -110,6 +110,32 @@ describe("lesson page", () => {
     );
   });
 
+  it("AC-3: when deleting fails partway, it says so and shows the files that remain", async () => {
+    let detail = lessonDetail();
+    fakeApi({
+      me: carlos,
+      handlers: [
+        ({ method, path }) =>
+          method === "GET" && path === `/api/lessons/${LESSON_ID}` ? json(detail) : undefined,
+        ({ method }) => {
+          if (method !== "DELETE") return undefined;
+          detail = lessonDetail({ files: lessonDetail().files.slice(1) });
+          return json({ error: "storage_unavailable" }, 502);
+        },
+      ],
+    });
+    renderApp(`/lessons/${LESSON_ID}`);
+    expect(await screen.findByText("triadas.gp")).toBeTruthy();
+    await userEvent.click(await screen.findByRole("button", { name: es.lessonPage.delete }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: es.lessonPage.deleteConfirm }),
+    );
+    expect(await screen.findByText(es.lessonPage.deleteError)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("triadas.gp")).toBeNull());
+    expect(screen.getByText("ejercicios.pdf")).toBeTruthy();
+  });
+
   it("AC-3: deleting asks for confirmation naming the file count, then returns to the list", async () => {
     const { requests } = fakeApi({
       me: carlos,

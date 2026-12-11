@@ -136,6 +136,20 @@ describe("file uploads", () => {
     await waitFor(() => expect(screen.queryAllByRole("progressbar")).toHaveLength(0));
   });
 
+  it("AC-4: files dropped on the zone upload like picked ones, without the browser opening them", async () => {
+    const { requests } = fakeApi({ me: carlos, handlers: [api()] });
+    renderApp(`/lessons/${LESSON_ID}`);
+    const zone = await screen.findByRole("region", { name: es.files.dropzone });
+    expect(fireEvent.dragOver(zone)).toBe(false);
+    expect(fireEvent.drop(zone, { dataTransfer: { files: [pdf("soltado.pdf")] } })).toBe(false);
+
+    await waitFor(() => expect(FakeXHR.instances).toHaveLength(1));
+    expect((FakeXHR.instances[0]?.body as File | undefined)?.name).toBe("soltado.pdf");
+    expect(
+      requests.filter((r) => r.path === `/api/lessons/${LESSON_ID}/files`).map((r) => r.body),
+    ).toEqual([{ name: "soltado.pdf", mime: "application/pdf", size: 1000 }]);
+  });
+
   it("AC-5: a failed upload shows an error and is never confirmed", async () => {
     const { requests } = fakeApi({ me: carlos, handlers: [api()] });
     renderApp(`/lessons/${LESSON_ID}`);

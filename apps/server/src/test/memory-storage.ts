@@ -3,7 +3,7 @@ import type { ObjectStorage } from "../storage/r2";
 
 export function memoryStorage() {
   const objects = new Map<string, Buffer>();
-  const state = { failUploads: false, failDeletes: false };
+  const state = { failUploads: false, failDeletes: false, failDeletesFor: new Set<string>() };
 
   const storage: ObjectStorage = {
     async presignPut(key) {
@@ -27,7 +27,7 @@ export function memoryStorage() {
       return Readable.from([object]);
     },
     async delete(key) {
-      if (state.failDeletes) throw new Error("delete denied");
+      if (state.failDeletes || state.failDeletesFor.has(key)) throw new Error("delete denied");
       objects.delete(key);
     },
     async uploadStream(key, body: Readable) {

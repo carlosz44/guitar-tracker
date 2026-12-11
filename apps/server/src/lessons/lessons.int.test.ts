@@ -13,6 +13,7 @@ beforeEach(async () => {
   await truncateAll();
   storage.objects.clear();
   storage.state.failDeletes = false;
+  storage.state.failDeletesFor.clear();
   carlos = await createSignedInUser(db, auth);
 });
 
@@ -146,6 +147,24 @@ describe("lessons API", () => {
     expect((await call("DELETE", `/lessons/${lesson.id}`)).status).toBe(502);
     expect(await db.select().from(lessons)).toHaveLength(1);
     expect(await db.select().from(lessonFiles)).toHaveLength(1);
+  });
+
+  it("AC-3: when storage deletes only some files, only their rows go and the lesson stays, so deleting again finishes", async () => {
+    const lesson = await seedLesson(db, carlos.userId);
+    const gone = await seedFile(db, carlos.userId, lesson.id);
+    const stuck = await seedFile(db, carlos.userId, lesson.id);
+    for (const file of [gone, stuck]) storage.objects.set(file.r2Key, Buffer.from("pdf"));
+    storage.state.failDeletesFor.add(stuck.r2Key);
+
+    expect((await call("DELETE", `/lessons/${lesson.id}`)).status).toBe(502);
+    expect(await db.select().from(lessons)).toHaveLength(1);
+    expect((await db.select().from(lessonFiles)).map((file) => file.id)).toEqual([stuck.id]);
+    expect([...storage.objects.keys()]).toEqual([stuck.r2Key]);
+
+    storage.state.failDeletesFor.clear();
+    expect((await call("DELETE", `/lessons/${lesson.id}`)).status).toBe(204);
+    expect(await db.select().from(lessons)).toEqual([]);
+    expect(storage.objects.size).toBe(0);
   });
 
   it("never shows, edits or deletes another user's lesson", async () => {
