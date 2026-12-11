@@ -12,6 +12,8 @@ export const QUEUES = {
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
+export const WEEKLY_PLAN_JOB_SECONDS = 5 * 60;
+
 export const QUEUE_OPTIONS: Record<QueueName, Omit<Queue, "name">> = {
   [QUEUES.heartbeat]: { retryLimit: 0, expireInSeconds: 60, deleteAfterSeconds: 60 * 60 },
   [QUEUES.backup]: { retryLimit: 3, retryBackoff: true, retryDelay: 60, expireInSeconds: 30 * 60 },
@@ -33,7 +35,7 @@ export const QUEUE_OPTIONS: Record<QueueName, Omit<Queue, "name">> = {
   },
   [QUEUES.lessonEnrich]: { retryLimit: 0, expireInSeconds: 10 * 60 },
   [QUEUES.topicImprove]: { retryLimit: 0, expireInSeconds: 5 * 60 },
-  [QUEUES.weeklyPlan]: { retryLimit: 0, expireInSeconds: 5 * 60 },
+  [QUEUES.weeklyPlan]: { retryLimit: 0, expireInSeconds: WEEKLY_PLAN_JOB_SECONDS },
 };
 
 export function createBoss(connectionString: string, role: "worker" | "api" = "worker") {

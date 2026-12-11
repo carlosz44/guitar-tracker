@@ -160,6 +160,21 @@ describe("Claude's weekly plan", () => {
     expect(after.weekNote).toBe("");
   });
 
+  it("passes the job's abort signal to Claude, so pg-boss can stop the call at the job's limit", async () => {
+    const { plan } = await build();
+    const { client, requests } = fakeLlm({ output: output(plan.days) });
+    const { signal } = new AbortController();
+    await runWeeklyPlan(llmDeps(db, client, { clock }), lastJob(), signal);
+    expect(requests[0]?.signal).toBe(signal);
+  });
+
+  it("an unexpected error after the claim marks the plan failed instead of leaving it locked", async () => {
+    const { plan } = await build();
+    const { client } = fakeLlm(new Error("boom"));
+    await runWeeklyPlan(llmDeps(db, client, { clock }), lastJob());
+    expect(await planRow(plan.id)).toMatchObject({ llmStatus: "failed", llmError: "internal" });
+  });
+
   it("a job whose plan was queued again never starts", async () => {
     const { plan } = await build();
     const first = lastJob();

@@ -11,6 +11,7 @@ export interface LlmRequest {
   content: LlmContent[];
   schema: z.ZodType;
   maxTokens: number;
+  signal?: AbortSignal;
 }
 
 export interface LlmResponse {
@@ -27,6 +28,7 @@ export type LlmErrorCode =
   | "connection"
   | "bad_request"
   | "auth"
+  | "aborted"
   | "unknown";
 
 export class LlmCallError extends Error {
@@ -40,6 +42,7 @@ export interface LlmClient {
 }
 
 export function classifyError(error: unknown): LlmErrorCode {
+  if (error instanceof Anthropic.APIUserAbortError) return "aborted";
   if (error instanceof Anthropic.APIConnectionError) return "connection";
   if (!(error instanceof Anthropic.APIError)) return "unknown";
   if (error.status === 429) return "rate_limited";
@@ -65,13 +68,16 @@ export function createAnthropicClient(apiKey: string): LlmClient {
       const started = performance.now();
       let message: Anthropic.Message;
       try {
-        message = await anthropic.messages.create({
-          model: request.model,
-          max_tokens: request.maxTokens,
-          system: request.system,
-          messages: [{ role: "user", content: request.content }],
-          output_config: { format: zodOutputFormat(request.schema) },
-        });
+        message = await anthropic.messages.create(
+          {
+            model: request.model,
+            max_tokens: request.maxTokens,
+            system: request.system,
+            messages: [{ role: "user", content: request.content }],
+            output_config: { format: zodOutputFormat(request.schema) },
+          },
+          { signal: request.signal },
+        );
       } catch (error) {
         throw new LlmCallError(classifyError(error));
       }

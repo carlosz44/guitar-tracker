@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -74,6 +74,22 @@ describe("Anthropic client", () => {
     const response = await createAnthropicClient("fake-key").complete(request);
     expect(response.output).toBeNull();
     expect(response.usage.outputTokens).toBe(300);
+  });
+
+  it("stops a call when its signal aborts, reporting aborted", async () => {
+    const controller = new AbortController();
+    server.use(
+      http.post(URL, async () => {
+        controller.abort();
+        await delay("infinite");
+        return HttpResponse.json(message("{}"));
+      }),
+    );
+    const error = await createAnthropicClient("fake-key")
+      .complete({ ...request, signal: controller.signal })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(LlmCallError);
+    expect((error as LlmCallError).code).toBe("aborted");
   });
 
   it("maps API errors to short codes without the message", async () => {

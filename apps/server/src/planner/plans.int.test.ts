@@ -6,7 +6,6 @@ import { bodyOf, createTestApp, TEST_APP_URL } from "../test/app";
 import { useTestDatabase } from "../test/db";
 import { linkTopic, seedLesson, seedSession, seedTopic } from "../test/seed";
 import { createSignedInUser } from "../test/session";
-import { STALE_LLM_MS } from "./service";
 
 const { db, truncateAll } = useTestDatabase();
 const clock = fakeClock("2026-10-01T15:00:00Z");
@@ -103,6 +102,19 @@ describe("building a plan", () => {
       plan.days.filter((day) => topicIds(day).includes(fromLesson.id)).length,
     ).toBeGreaterThanOrEqual(2);
     expect(topics.length).toBe(5);
+  });
+
+  it("any date opens the cycle that contains it", async () => {
+    await seedTopics();
+    const response = await call("POST", "/plans", { cycleStart: "2026-10-03" });
+    expect((await bodyOf(response)).plan).toMatchObject({
+      cycleStart: "2026-10-01",
+      cycleEnd: "2026-10-07",
+    });
+    expect(await bodyOf(call("GET", "/plans/current?cycle=2026-10-05"))).toMatchObject({
+      cycleStart: "2026-10-01",
+      plan: { cycleStart: "2026-10-01" },
+    });
   });
 
   it("keeps one draft per cycle and returns it as the current plan", async () => {
@@ -257,10 +269,17 @@ describe("editing", () => {
     expect((await bodyOf(call("GET", "/plans/current"))).plan.llmStatus).toBe("running");
   });
 
-  it("frees a plan whose Claude job stalled for 15 minutes as soon as it is read", async () => {
+  it("keeps a plan locked within its job's 5-minute limit, and frees it on the next read a minute past it", async () => {
     await seedTopics();
     const plan = await build();
-    const stalled = new Date(Date.now() - STALE_LLM_MS - 60_000);
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await db
+      .update(weeklyPlans)
+      .set({ llmStatus: "running", updatedAt: minutesAgo(4) })
+      .where(eq(weeklyPlans.id, plan.id));
+    expect((await bodyOf(call("GET", "/plans/current"))).plan.llmStatus).toBe("running");
+
+    const stalled = minutesAgo(6.5);
     await db
       .update(weeklyPlans)
       .set({ llmStatus: "running", updatedAt: stalled })

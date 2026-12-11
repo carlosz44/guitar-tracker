@@ -4,7 +4,7 @@ import { uuidv7 } from "uuidv7";
 import type { Clock } from "../clock";
 import type { Database, Tx } from "../db/client";
 import { planDays, planItems, weeklyPlans } from "../db/schema";
-import { type JobQueue, QUEUES } from "../jobs/boss";
+import { type JobQueue, QUEUES, WEEKLY_PLAN_JOB_SECONDS } from "../jobs/boss";
 import { assertCanCall, type LlmSettings, LlmUnavailable } from "../llm/usage";
 import { addDays, cycleStart as cycleStartFor, practiceDate } from "../practice/rules";
 import { getOrCreateSettings } from "../settings";
@@ -27,7 +27,8 @@ import {
   validatePlanDays,
 } from "./rules";
 
-export const STALE_LLM_MS = 15 * 60 * 1000;
+// pg-boss aborts a weekly plan job at its time limit, so a plan locked a minute past it has lost its job.
+export const STALE_LLM_MS = (WEEKLY_PLAN_JOB_SECONDS + 60) * 1000;
 
 export class PlanError extends Error {
   constructor(
@@ -213,7 +214,7 @@ export function createPlanService(deps: PlanDeps) {
   return {
     async current(userId: string, cycle?: string) {
       const { settings, today } = await context(userId);
-      const start = cycle ?? cycleStartFor(today, settings.lessonWeekday);
+      const start = cycleStartFor(cycle ?? today, settings.lessonWeekday);
       const { draft, active } = await planForCycle(db, userId, start);
       const plan = draft ?? active;
       return {
@@ -226,7 +227,7 @@ export function createPlanService(deps: PlanDeps) {
 
     async build(userId: string, cycle?: string) {
       const { settings, today } = await context(userId);
-      const start = cycle ?? cycleStartFor(today, settings.lessonWeekday);
+      const start = cycleStartFor(cycle ?? today, settings.lessonWeekday);
       const dates = cycleDates(start);
       if ((dates[6] ?? start) < today) throw new PlanError(409, planErrors.ended);
       let send: (() => Promise<void>) | null = null;

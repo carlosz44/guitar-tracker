@@ -4,7 +4,13 @@ import { planDays, weeklyPlans } from "../db/schema";
 import type { JobData, QUEUES } from "../jobs/boss";
 import { generate, type LlmJobDeps, userTimezone } from "../llm/run";
 import { practiceDate } from "../practice/rules";
-import { cycleLesson, planDaysWithItems, plannerTopics, practicedTopicsByDate } from "./queries";
+import {
+  cycleLesson,
+  type PlanRow,
+  planDaysWithItems,
+  plannerTopics,
+  practicedTopicsByDate,
+} from "./queries";
 import { scoreTopics, validatePlanDays } from "./rules";
 import { writeItems } from "./service";
 
@@ -28,24 +34,39 @@ const MAX_TOKENS = 4_000;
 
 export type WeeklyPlanJob = JobData[typeof QUEUES.weeklyPlan];
 
-type JobStatus = "queued" | "running";
-
 // A plan queued again carries a new jobId, so an older job never writes to it.
-export const ownedBy = (job: WeeklyPlanJob, status: JobStatus, ...more: JobStatus[]) =>
+const ownedBy = (job: WeeklyPlanJob, status: "queued" | "running") =>
   and(
     eq(weeklyPlans.id, job.planId),
     eq(weeklyPlans.llmJobId, job.jobId),
-    inArray(weeklyPlans.llmStatus, [status, ...more]),
+    eq(weeklyPlans.llmStatus, status),
   );
 
-export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob) {
-  const { dates } = job;
+export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob, signal?: AbortSignal) {
   const [plan] = await deps.db
     .update(weeklyPlans)
     .set({ llmStatus: "running" })
     .where(ownedBy(job, "queued"))
     .returning();
   if (!plan) return;
+  try {
+    await adjustPlan(deps, job, plan, signal);
+  } catch (error) {
+    deps.logger.error({ err: error, planId: plan.id }, "weekly plan job failed");
+    await deps.db
+      .update(weeklyPlans)
+      .set({ llmStatus: "failed", llmError: "internal" })
+      .where(ownedBy(job, "running"));
+  }
+}
+
+async function adjustPlan(
+  deps: LlmJobDeps,
+  job: WeeklyPlanJob,
+  plan: PlanRow,
+  signal: AbortSignal | undefined,
+) {
+  const { dates } = job;
   const { userId } = plan;
   const timeZone = await userTimezone(deps.db, userId, deps.defaultTimezone);
   const today = practiceDate(deps.clock.now(), timeZone);
@@ -121,6 +142,7 @@ export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob) {
       content: [{ type: "text", text }],
       schema: weeklyPlanOutputSchema,
       maxTokens: MAX_TOKENS,
+      signal,
     },
     toPayload,
   );
