@@ -1,5 +1,5 @@
 import { planErrors } from "@ds/shared";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Clock } from "../clock";
 import type { Database, Tx } from "../db/client";
@@ -58,14 +58,15 @@ async function lockPlan(tx: Tx, userId: string, planId: string) {
   return plan;
 }
 
-async function releaseStale(tx: Tx, plan: PlanRow) {
+async function releaseStale(db: Database | Tx, plan: PlanRow) {
   if (plan.llmStatus !== "queued" && plan.llmStatus !== "running") return plan;
-  const [stale] = await tx
+  const [stale] = await db
     .update(weeklyPlans)
     .set({ llmStatus: "failed", llmError: "stale" })
     .where(
       and(
         eq(weeklyPlans.id, plan.id),
+        inArray(weeklyPlans.llmStatus, ["queued", "running"]),
         lt(weeklyPlans.updatedAt, sql`now() - make_interval(secs => ${STALE_LLM_MS / 1000})`),
       ),
     )
@@ -73,7 +74,8 @@ async function releaseStale(tx: Tx, plan: PlanRow) {
   return stale ?? plan;
 }
 
-function assertEditable(plan: PlanRow) {
+function assertEditable(plan: PlanRow, today: string) {
+  if (plan.cycleEnd < today) throw new PlanError(409, planErrors.ended);
   if (plan.llmStatus === "queued" || plan.llmStatus === "running") {
     throw new PlanError(409, planErrors.locked);
   }
@@ -211,13 +213,15 @@ export function createPlanService(deps: PlanDeps) {
       const { settings, today } = await context(userId);
       const start = cycle ?? cycleStartFor(today, settings.lessonWeekday);
       const { draft, active } = await planForCycle(db, userId, start);
-      return { cycleStart: start, plan: draft ?? active, today };
+      const plan = draft ?? active;
+      return { cycleStart: start, plan: plan && (await releaseStale(db, plan)), today };
     },
 
     async build(userId: string, cycle?: string) {
       const { settings, today } = await context(userId);
       const start = cycle ?? cycleStartFor(today, settings.lessonWeekday);
       const dates = cycleDates(start);
+      if ((dates[6] ?? start) < today) throw new PlanError(409, planErrors.ended);
       let send: (() => Promise<void>) | null = null;
       const planId = await db.transaction(async (tx) => {
         await tx
@@ -260,7 +264,7 @@ export function createPlanService(deps: PlanDeps) {
       const { today } = await context(userId);
       await db.transaction(async (tx) => {
         const plan = await releaseStale(tx, await lockPlan(tx, userId, planId));
-        assertEditable(plan);
+        assertEditable(plan, today);
         if (plan.status === "active" && input.some((day) => day.date < today)) {
           throw new PlanError(409, planErrors.pastDay);
         }
@@ -292,7 +296,7 @@ export function createPlanService(deps: PlanDeps) {
       let send: (() => Promise<void>) | null = null;
       await db.transaction(async (tx) => {
         const plan = await releaseStale(tx, await lockPlan(tx, userId, planId));
-        assertEditable(plan);
+        assertEditable(plan, today);
         const days = await planDaysWithItems(tx, plan.id);
         let dates: string[];
         if (scope.replan) {
@@ -320,9 +324,10 @@ export function createPlanService(deps: PlanDeps) {
     },
 
     async accept(userId: string, planId: string) {
+      const { today } = await context(userId);
       await db.transaction(async (tx) => {
         const plan = await releaseStale(tx, await lockPlan(tx, userId, planId));
-        assertEditable(plan);
+        assertEditable(plan, today);
         if (plan.status === "active") return;
         await tx
           .update(weeklyPlans)
@@ -340,7 +345,8 @@ export function createPlanService(deps: PlanDeps) {
 
     async find(userId: string, planId: string) {
       const { today } = await context(userId);
-      return { plan: await findPlan(db, userId, planId), today };
+      const plan = await findPlan(db, userId, planId);
+      return { plan: plan && (await releaseStale(db, plan)), today };
     },
   };
 }

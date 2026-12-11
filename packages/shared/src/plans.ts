@@ -17,6 +17,7 @@ export const MAX_TOPICS_PER_DAY = 3;
 export const planErrors = {
   locked: "plan.locked",
   pastDay: "plan.pastDay",
+  ended: "plan.ended",
   day: "plan.day",
   items: "plan.items",
   minutes: "plan.minutes",

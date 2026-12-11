@@ -6,6 +6,7 @@ import { bodyOf, createTestApp, TEST_APP_URL } from "../test/app";
 import { useTestDatabase } from "../test/db";
 import { linkTopic, seedLesson, seedSession, seedTopic } from "../test/seed";
 import { createSignedInUser } from "../test/session";
+import { STALE_LLM_MS } from "./service";
 
 const { db, truncateAll } = useTestDatabase();
 const clock = fakeClock("2026-10-01T15:00:00Z");
@@ -114,6 +115,40 @@ describe("building a plan", () => {
   });
 });
 
+describe("regenerating the week", () => {
+  it("'Regenerar la semana' rebuilds every day of a draft, dropping manual edits", async () => {
+    await seedTopics();
+    const plan = await build();
+    const first = plan.days[0] as Day;
+    const edited = plain(first).map((item, i) =>
+      i === 1 ? { ...item, minutes: item.minutes + 5 } : item,
+    );
+    await call("PUT", `/plans/${plan.id}/days`, { days: [{ date: first.date, items: edited }] });
+    const response = await call("POST", `/plans/${plan.id}/regenerate`);
+    expect(response.status).toBe(200);
+    const days = (await bodyOf(response)).plan.days as Day[];
+    for (const day of days) {
+      expect(day.items.reduce((sum, item) => sum + item.minutes, 0)).toBe(day.targetMinutes);
+    }
+  });
+
+  it("leaves an active plan's past days alone", async () => {
+    await seedTopics();
+    const plan = await build();
+    const first = plan.days[0] as Day;
+    const edited = plain(first).map((item, i) =>
+      i === 1 ? { ...item, minutes: item.minutes + 5 } : item,
+    );
+    await call("PUT", `/plans/${plan.id}/days`, { days: [{ date: first.date, items: edited }] });
+    await call("POST", `/plans/${plan.id}/accept`);
+    clock.set("2026-10-03T15:00:00Z");
+    const response = await call("POST", `/plans/${plan.id}/regenerate`);
+    expect(response.status).toBe(200);
+    const days = (await bodyOf(response)).plan.days as Day[];
+    expect(plain(days[0] as Day)).toEqual(edited);
+  });
+});
+
 describe("editing", () => {
   it("AC-7: moves a block to another day in one call, keeping totals visible but not enforced", async () => {
     await seedTopics();
@@ -179,6 +214,56 @@ describe("editing", () => {
     });
     expect(response.status).toBe(409);
     expect(await bodyOf(response)).toEqual({ error: "plan.locked" });
+    expect((await bodyOf(call("GET", "/plans/current"))).plan.llmStatus).toBe("running");
+  });
+
+  it("frees a plan whose Claude job stalled for 15 minutes as soon as it is read", async () => {
+    await seedTopics();
+    const plan = await build();
+    const stalled = new Date(Date.now() - STALE_LLM_MS - 60_000);
+    await db
+      .update(weeklyPlans)
+      .set({ llmStatus: "running", updatedAt: stalled })
+      .where(eq(weeklyPlans.id, plan.id));
+    expect((await bodyOf(call("GET", "/plans/current"))).plan).toMatchObject({
+      llmStatus: "failed",
+      llmError: "stale",
+    });
+
+    await db
+      .update(weeklyPlans)
+      .set({ llmStatus: "queued", updatedAt: stalled })
+      .where(eq(weeklyPlans.id, plan.id));
+    expect((await bodyOf(call("GET", `/plans/${plan.id}`))).plan.llmStatus).toBe("failed");
+    const response = await call("PUT", `/plans/${plan.id}/days`, {
+      days: [{ date: "2026-10-01", items: plain(plan.days[0] as Day) }],
+    });
+    expect(response.status).toBe(200);
+  });
+
+  it("D-19: once its week has ended a plan is read-only, and no plan can be built for that week", async () => {
+    await seedTopics();
+    const plan = await build();
+    const day = plan.days[3] as Day;
+    clock.set("2026-10-08T15:00:00Z");
+    const attempts = [
+      () =>
+        call("PUT", `/plans/${plan.id}/days`, { days: [{ date: day.date, items: plain(day) }] }),
+      () => call("POST", `/plans/${plan.id}/days/${day.date}/regenerate`),
+      () => call("POST", `/plans/${plan.id}/regenerate`),
+      () => call("POST", `/plans/${plan.id}/replan`),
+      () => call("POST", `/plans/${plan.id}/accept`),
+      () => call("POST", "/plans", { cycleStart: "2026-10-01" }),
+    ];
+    for (const attempt of attempts) {
+      const response = await attempt();
+      expect(response.status).toBe(409);
+      expect(await bodyOf(response)).toEqual({ error: "plan.ended" });
+    }
+    expect((await bodyOf(call("GET", `/plans/${plan.id}`))).plan).toMatchObject({
+      status: "draft",
+      ended: true,
+    });
   });
 });
 

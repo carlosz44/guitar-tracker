@@ -46,7 +46,13 @@ export function createPlanRoutes(deps: PlanDeps) {
     })
     .post("/", validate("json", createPlanSchema), async (c) => {
       const userId = c.get("user").id;
-      const planId = await service.build(userId, c.req.valid("json").cycleStart);
+      let planId: string;
+      try {
+        planId = await service.build(userId, c.req.valid("json").cycleStart);
+      } catch (error) {
+        if (error instanceof PlanError) return c.json({ error: error.key }, error.status);
+        throw error;
+      }
       const { plan, today } = await service.find(userId, planId);
       if (!plan) throw new Error("plan missing after build");
       return c.json({ plan: await planView(deps.db, userId, plan, today) }, 201);

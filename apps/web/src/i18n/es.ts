@@ -306,6 +306,7 @@ export const es = {
     [sessionErrors.unknownTopic]: "Ese tema ya no existe.",
     [planErrors.locked]: "Claude está ajustando el plan. Espera un momento.",
     [planErrors.pastDay]: "Los días pasados no se pueden cambiar.",
+    [planErrors.ended]: "Esa semana ya terminó. Su plan ya no se puede cambiar.",
     [planErrors.day]: "Ese día no está en el plan.",
     [planErrors.items]: "Cada bloque necesita un tema o un nombre, y como máximo 3 temas por día.",
     [planErrors.minutes]: "Usa minutos en pasos de 5.",

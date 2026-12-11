@@ -96,6 +96,7 @@ describe("Claude's weekly plan", () => {
     const text = requests[0]?.content
       .map((block) => (block.type === "text" ? block.text : ""))
       .join("");
+    expect(requests[0]?.system).toContain("don't invent");
     expect(text).toContain("Vimos tríadas en dórico");
     expect(text).toContain('"title":"Tríadas"');
     expect(text).toContain('"targetMinutes":30');
