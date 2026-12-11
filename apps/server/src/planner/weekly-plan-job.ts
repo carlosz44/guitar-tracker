@@ -28,12 +28,14 @@ const MAX_TOKENS = 4_000;
 
 export type WeeklyPlanJob = JobData[typeof QUEUES.weeklyPlan];
 
+type JobStatus = "queued" | "running";
+
 // A plan queued again carries a new jobId, so an older job never writes to it.
-export const ownedBy = (job: WeeklyPlanJob, ...statuses: ("queued" | "running")[]) =>
+export const ownedBy = (job: WeeklyPlanJob, status: JobStatus, ...more: JobStatus[]) =>
   and(
     eq(weeklyPlans.id, job.planId),
     eq(weeklyPlans.llmJobId, job.jobId),
-    inArray(weeklyPlans.llmStatus, statuses),
+    inArray(weeklyPlans.llmStatus, [status, ...more]),
   );
 
 export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob) {

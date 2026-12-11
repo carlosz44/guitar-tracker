@@ -277,16 +277,24 @@ export function createPlanService(deps: PlanDeps) {
         }
         const days = await planDaysWithItems(tx, plan.id);
         const topics = await plannerTopics(tx, userId);
-        // An archived topic stays valid while it's on a day being edited, so its block can move.
+        const active = new Set(topics.map((topic) => topic.id));
+        const archivedUses = (list: { items: readonly { topicId: string | null }[] }[]) => {
+          const uses = new Map<string, number>();
+          for (const item of list.flatMap((day) => day.items)) {
+            if (item.topicId && !active.has(item.topicId)) {
+              uses.set(item.topicId, (uses.get(item.topicId) ?? 0) + 1);
+            }
+          }
+          return uses;
+        };
+        // An archived topic may stay or move among the days being edited, never spread to more.
         const editing = new Set(input.map((day) => day.date));
-        const planned = days
-          .filter((day) => editing.has(day.date))
-          .flatMap((day) => day.items.flatMap((item) => item.topicId ?? []));
+        const before = archivedUses(days.filter((day) => editing.has(day.date)));
         const result = validatePlanDays(
           input,
           {
             targets: new Map(days.map((day) => [day.date, day.targetMinutes])),
-            topicIds: new Set([...topics.map((topic) => topic.id), ...planned]),
+            topicIds: new Set([...active, ...before.keys()]),
           },
           { requireTotals: false },
         );
@@ -295,6 +303,9 @@ export function createPlanService(deps: PlanDeps) {
             400,
             result.problem === "unknown_day" ? planErrors.day : planErrors.items,
           );
+        }
+        for (const [id, uses] of archivedUses(input)) {
+          if (uses > (before.get(id) ?? 0)) throw new PlanError(400, planErrors.items);
         }
         for (const day of input) {
           const row = days.find((candidate) => candidate.date === day.date);

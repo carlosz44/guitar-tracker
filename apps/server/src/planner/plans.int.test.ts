@@ -229,14 +229,16 @@ describe("editing", () => {
     expect(moved.status).toBe(200);
 
     const now = (await bodyOf(call("GET", `/plans/${plan.id}`))).plan.days as Day[];
+    const holder = now.find((day) => topicIds(day).includes(archivedId)) as Day;
     const elsewhere = now.find((day) => !topicIds(day).includes(archivedId)) as Day;
-    const added = await put([
-      {
-        date: elsewhere.date,
-        items: [...plain(elsewhere), { topicId: archivedId, label: null, minutes: 5 }],
-      },
+    expect(topicIds(elsewhere).length).toBeLessThan(3);
+    const withArchived = [...plain(elsewhere), { topicId: archivedId, label: null, minutes: 5 }];
+    expect((await put([{ date: elsewhere.date, items: withArchived }])).status).toBe(400);
+    const copied = await put([
+      { date: holder.date, items: plain(holder) },
+      { date: elsewhere.date, items: withArchived },
     ]);
-    expect(added.status).toBe(400);
+    expect(copied.status).toBe(400);
 
     const response = await call("POST", `/plans/${plan.id}/regenerate`);
     const days = (await bodyOf(response)).plan.days as Day[];
