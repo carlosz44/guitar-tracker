@@ -22,7 +22,7 @@ jobs:
           POSTGRES_PASSWORD: guitartracker
         ports: ["5433:5432"]
         options: >-
-          --health-cmd "pg_isready -U guitartracker"
+          --health-cmd "pg_isready -h 127.0.0.1 -U guitartracker -d guitartracker"
           --health-interval 5s
           --health-retries 10
     env:
@@ -62,7 +62,7 @@ jobs:
           POSTGRES_PASSWORD: guitartracker
         ports: ["5433:5432"]
         options: >-
-          --health-cmd "pg_isready -U guitartracker"
+          --health-cmd "pg_isready -h 127.0.0.1 -U guitartracker -d guitartracker"
           --health-interval 5s
           --health-retries 10
     env:

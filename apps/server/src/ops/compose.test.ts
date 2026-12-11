@@ -15,6 +15,7 @@ interface Service {
   ports?: unknown[];
   profiles?: string[];
   depends_on?: Record<string, { condition: string }>;
+  healthcheck?: { test: string[] };
 }
 
 const compose = parse(readFileSync(`${repoRoot}deploy/compose.prod.yml`, "utf8"), {
@@ -87,5 +88,9 @@ describe("deploy/compose.prod.yml", () => {
       expect(service?.image).toBe(api?.image);
       expect(service?.depends_on).toEqual({ db: { condition: "service_healthy" } });
     }
+  });
+
+  it("reports the database healthy only once Postgres accepts TCP connections", () => {
+    expect(db?.healthcheck?.test.join(" ")).toContain("pg_isready -h 127.0.0.1");
   });
 });

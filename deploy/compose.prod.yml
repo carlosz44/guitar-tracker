@@ -65,7 +65,7 @@ services:
     restart: unless-stopped
     logging: *logging
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U guitartracker"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U guitartracker -d guitartracker"]
       interval: 10s
       retries: 5
 
