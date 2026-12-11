@@ -51,7 +51,7 @@ export async function registerLlmJobs(boss: Boss, baseDeps: LlmJobDeps) {
         await deps.db
           .update(weeklyPlans)
           .set({ llmStatus: "failed", llmError: "internal" })
-          .where(ownedBy(job.data, "running"));
+          .where(ownedBy(job.data, "queued", "running"));
       }
     },
   );

@@ -200,6 +200,7 @@ export const es = {
     title: "Semana",
     range: (range: string) => `Ciclo ${range}`,
     empty: "Aún no hay plan para esta semana.",
+    endedEmpty: "Esta semana terminó sin plan.",
     emptyHint:
       "Reparte tus temas entre los días según tu meta diaria. Claude añade una nota para cada día.",
     build: "Planificar la semana",

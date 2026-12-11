@@ -98,11 +98,22 @@ function PlanPage() {
       <>
         <PageHeader title={es.plan.title} />
         <p className="-mt-4 mb-6 text-muted-foreground">{es.plan.range(range)}</p>
-        <EmptyState icon={CalendarRange} message={es.plan.empty} />
-        <p className="mb-4 text-center text-sm text-muted-foreground">{es.plan.emptyHint}</p>
-        <Button className="mx-auto flex" onClick={() => build.mutate()} disabled={build.isPending}>
-          {build.isPending ? es.plan.building : es.plan.build}
-        </Button>
+        <EmptyState
+          icon={CalendarRange}
+          message={data.ended ? es.plan.endedEmpty : es.plan.empty}
+        />
+        {!data.ended && (
+          <>
+            <p className="mb-4 text-center text-sm text-muted-foreground">{es.plan.emptyHint}</p>
+            <Button
+              className="mx-auto flex"
+              onClick={() => build.mutate()}
+              disabled={build.isPending}
+            >
+              {build.isPending ? es.plan.building : es.plan.build}
+            </Button>
+          </>
+        )}
       </>
     );
   }

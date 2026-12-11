@@ -65,6 +65,7 @@ async function releaseStale(db: Database | Tx, plan: PlanRow) {
     .set({ llmStatus: "failed", llmError: "stale" })
     .where(
       and(
+        eq(weeklyPlans.userId, plan.userId),
         eq(weeklyPlans.id, plan.id),
         inArray(weeklyPlans.llmStatus, ["queued", "running"]),
         lt(weeklyPlans.updatedAt, sql`now() - make_interval(secs => ${STALE_LLM_MS / 1000})`),
@@ -215,7 +216,12 @@ export function createPlanService(deps: PlanDeps) {
       const start = cycle ?? cycleStartFor(today, settings.lessonWeekday);
       const { draft, active } = await planForCycle(db, userId, start);
       const plan = draft ?? active;
-      return { cycleStart: start, plan: plan && (await releaseStale(db, plan)), today };
+      return {
+        cycleStart: start,
+        ended: addDays(start, 6) < today,
+        plan: plan && (await releaseStale(db, plan)),
+        today,
+      };
     },
 
     async build(userId: string, cycle?: string) {
@@ -271,8 +277,11 @@ export function createPlanService(deps: PlanDeps) {
         }
         const days = await planDaysWithItems(tx, plan.id);
         const topics = await plannerTopics(tx, userId);
-        // An archived topic stays valid where the plan already has it, so its blocks can still move.
-        const planned = days.flatMap((day) => day.items.flatMap((item) => item.topicId ?? []));
+        // An archived topic stays valid while it's on a day being edited, so its block can move.
+        const editing = new Set(input.map((day) => day.date));
+        const planned = days
+          .filter((day) => editing.has(day.date))
+          .flatMap((day) => day.items.flatMap((item) => item.topicId ?? []));
         const result = validatePlanDays(
           input,
           {

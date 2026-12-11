@@ -6,10 +6,10 @@ import { formatDayRange, formatPlanDay } from "@/lib/format";
 import { PLAN_ID, planView, TOPICS } from "@/test/plan-fixtures";
 import { carlos, fakeApi, json, type RecordedRequest, renderApp } from "@/test/render-app";
 
-function planApi(state: { plan: unknown }) {
+function planApi(state: { plan: unknown; ended?: boolean }) {
   return ({ method, path }: RecordedRequest) => {
     if (method === "GET" && path.startsWith("/api/plans/current")) {
-      return json({ cycleStart: "2026-10-01", plan: state.plan });
+      return json({ cycleStart: "2026-10-01", ended: state.ended ?? false, plan: state.plan });
     }
     if (method === "GET" && path.startsWith("/api/topics")) {
       return json({
@@ -52,6 +52,13 @@ describe("weekly plan page", () => {
     await userEvent.click(await screen.findByRole("button", { name: es.plan.build }));
     expect(await screen.findByText("Semana para asentar las tríadas.")).toBeTruthy();
     expect(bodyOf(requests, "/api/plans")).toEqual({});
+  });
+
+  it("D-19: a week that ended without a plan can't be planned", async () => {
+    fakeApi({ me: carlos, handlers: [planApi({ plan: null, ended: true })] });
+    renderApp("/plan");
+    expect(await screen.findByText(es.plan.endedEmpty)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: es.plan.build })).toBeNull();
   });
 
   it("AC-6: shows each day with its date, total against target, blocks and focus note", async () => {

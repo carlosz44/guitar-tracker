@@ -228,6 +228,16 @@ describe("editing", () => {
     ]);
     expect(moved.status).toBe(200);
 
+    const now = (await bodyOf(call("GET", `/plans/${plan.id}`))).plan.days as Day[];
+    const elsewhere = now.find((day) => !topicIds(day).includes(archivedId)) as Day;
+    const added = await put([
+      {
+        date: elsewhere.date,
+        items: [...plain(elsewhere), { topicId: archivedId, label: null, minutes: 5 }],
+      },
+    ]);
+    expect(added.status).toBe(400);
+
     const response = await call("POST", `/plans/${plan.id}/regenerate`);
     const days = (await bodyOf(response)).plan.days as Day[];
     expect(days.flatMap(topicIds)).not.toContain(archivedId);
@@ -291,6 +301,15 @@ describe("editing", () => {
     expect((await bodyOf(call("GET", `/plans/${plan.id}`))).plan).toMatchObject({
       status: "draft",
       ended: true,
+    });
+    expect(await bodyOf(call("GET", "/plans/current?cycle=2026-09-24"))).toEqual({
+      cycleStart: "2026-09-24",
+      ended: true,
+      plan: null,
+    });
+    expect(await bodyOf(call("GET", "/plans/current"))).toMatchObject({
+      cycleStart: "2026-10-08",
+      ended: false,
     });
   });
 });

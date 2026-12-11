@@ -38,9 +38,12 @@ export function createPlanRoutes(deps: PlanDeps) {
   return new Hono<{ Variables: SessionVariables }>()
     .get("/current", validate("query", currentPlanQuerySchema), async (c) => {
       const userId = c.get("user").id;
-      const { cycleStart, plan, today } = await service.current(userId, c.req.valid("query").cycle);
+      const { cycleStart, ended, plan, today } = await service.current(
+        userId,
+        c.req.valid("query").cycle,
+      );
       return c.json(
-        { cycleStart, plan: plan ? await planView(deps.db, userId, plan, today) : null },
+        { cycleStart, ended, plan: plan ? await planView(deps.db, userId, plan, today) : null },
         200,
       );
     })
