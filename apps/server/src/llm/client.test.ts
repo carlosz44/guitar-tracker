@@ -1,13 +1,20 @@
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createAnthropicClient, LlmCallError } from "./client";
 
 const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => {
+  // The SDK defaults its base URL to ANTHROPIC_BASE_URL, which a developer's shell may set.
+  vi.stubEnv("ANTHROPIC_BASE_URL", "");
+  server.listen({ onUnhandledRequest: "error" });
+});
 afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+afterAll(() => {
+  server.close();
+  vi.unstubAllEnvs();
+});
 
 const URL = "https://api.anthropic.com/v1/messages";
 const schema = z.object({ title: z.string() });
