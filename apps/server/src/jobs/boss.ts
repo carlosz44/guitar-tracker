@@ -12,9 +12,7 @@ export const QUEUES = {
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
-export const WEEKLY_PLAN_JOB_SECONDS = 5 * 60;
-
-export const QUEUE_OPTIONS: Record<QueueName, Omit<Queue, "name">> = {
+export const QUEUE_OPTIONS: Record<QueueName, Omit<Queue, "name"> & { expireInSeconds: number }> = {
   [QUEUES.heartbeat]: { retryLimit: 0, expireInSeconds: 60, deleteAfterSeconds: 60 * 60 },
   [QUEUES.backup]: { retryLimit: 3, retryBackoff: true, retryDelay: 60, expireInSeconds: 30 * 60 },
   [QUEUES.fileExtract]: {
@@ -35,8 +33,11 @@ export const QUEUE_OPTIONS: Record<QueueName, Omit<Queue, "name">> = {
   },
   [QUEUES.lessonEnrich]: { retryLimit: 0, expireInSeconds: 10 * 60 },
   [QUEUES.topicImprove]: { retryLimit: 0, expireInSeconds: 5 * 60 },
-  [QUEUES.weeklyPlan]: { retryLimit: 0, expireInSeconds: WEEKLY_PLAN_JOB_SECONDS },
+  [QUEUES.weeklyPlan]: { retryLimit: 0, expireInSeconds: 5 * 60 },
 };
+
+// pg-boss aborts a job at its time limit, so work still locked a minute past it has lost its job.
+export const staleAfterSeconds = (queue: QueueName) => QUEUE_OPTIONS[queue].expireInSeconds + 60;
 
 export function createBoss(connectionString: string, role: "worker" | "api" = "worker") {
   return new PgBoss({

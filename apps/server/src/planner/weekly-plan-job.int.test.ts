@@ -164,7 +164,7 @@ describe("Claude's weekly plan", () => {
     const { plan } = await build();
     const { client, requests } = fakeLlm({ output: output(plan.days) });
     const { signal } = new AbortController();
-    await runWeeklyPlan(llmDeps(db, client, { clock }), lastJob(), signal);
+    await runWeeklyPlan(llmDeps(db, client, { clock, signal }), lastJob());
     expect(requests[0]?.signal).toBe(signal);
   });
 

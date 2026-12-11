@@ -42,7 +42,7 @@ const ownedBy = (job: WeeklyPlanJob, status: "queued" | "running") =>
     eq(weeklyPlans.llmStatus, status),
   );
 
-export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob, signal?: AbortSignal) {
+export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob) {
   const [plan] = await deps.db
     .update(weeklyPlans)
     .set({ llmStatus: "running" })
@@ -50,7 +50,7 @@ export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob, signal
     .returning();
   if (!plan) return;
   try {
-    await adjustPlan(deps, job, plan, signal);
+    await adjustPlan(deps, job, plan);
   } catch (error) {
     deps.logger.error({ err: error, planId: plan.id }, "weekly plan job failed");
     await deps.db
@@ -60,12 +60,7 @@ export async function runWeeklyPlan(deps: LlmJobDeps, job: WeeklyPlanJob, signal
   }
 }
 
-async function adjustPlan(
-  deps: LlmJobDeps,
-  job: WeeklyPlanJob,
-  plan: PlanRow,
-  signal: AbortSignal | undefined,
-) {
+async function adjustPlan(deps: LlmJobDeps, job: WeeklyPlanJob, plan: PlanRow) {
   const { dates } = job;
   const { userId } = plan;
   const timeZone = await userTimezone(deps.db, userId, deps.defaultTimezone);
@@ -142,7 +137,6 @@ async function adjustPlan(
       content: [{ type: "text", text }],
       schema: weeklyPlanOutputSchema,
       maxTokens: MAX_TOKENS,
-      signal,
     },
     toPayload,
   );

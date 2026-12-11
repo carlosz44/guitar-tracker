@@ -4,7 +4,7 @@ import { uuidv7 } from "uuidv7";
 import type { Clock } from "../clock";
 import type { Database, Tx } from "../db/client";
 import { planDays, planItems, weeklyPlans } from "../db/schema";
-import { type JobQueue, QUEUES, WEEKLY_PLAN_JOB_SECONDS } from "../jobs/boss";
+import { type JobQueue, QUEUES, staleAfterSeconds } from "../jobs/boss";
 import { assertCanCall, type LlmSettings, LlmUnavailable } from "../llm/usage";
 import { addDays, cycleStart as cycleStartFor, practiceDate } from "../practice/rules";
 import { getOrCreateSettings } from "../settings";
@@ -26,9 +26,6 @@ import {
   scoreTopics,
   validatePlanDays,
 } from "./rules";
-
-// pg-boss aborts a weekly plan job at its time limit, so a plan locked a minute past it has lost its job.
-export const STALE_LLM_MS = (WEEKLY_PLAN_JOB_SECONDS + 60) * 1000;
 
 export class PlanError extends Error {
   constructor(
@@ -69,7 +66,10 @@ async function releaseStale(db: Database | Tx, plan: PlanRow) {
         eq(weeklyPlans.userId, plan.userId),
         eq(weeklyPlans.id, plan.id),
         inArray(weeklyPlans.llmStatus, ["queued", "running"]),
-        lt(weeklyPlans.updatedAt, sql`now() - make_interval(secs => ${STALE_LLM_MS / 1000})`),
+        lt(
+          weeklyPlans.updatedAt,
+          sql`now() - make_interval(secs => ${staleAfterSeconds(QUEUES.weeklyPlan)})`,
+        ),
       ),
     )
     .returning();

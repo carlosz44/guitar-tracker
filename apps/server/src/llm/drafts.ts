@@ -5,17 +5,15 @@ import {
   type LessonDraftPayload,
   llmErrors,
 } from "@ds/shared";
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import type { Clock } from "../clock";
 import type { Database, Tx } from "../db/client";
 import { lessons, llmDrafts, teacherQuestions, topics } from "../db/schema";
-import { type JobQueue, QUEUES } from "../jobs/boss";
+import { type JobQueue, QUEUES, staleAfterSeconds } from "../jobs/boss";
 import { assertCanCall, type LlmSettings } from "./usage";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export const STALE_DRAFT_MS = 15 * 60 * 1000;
 
 export class DraftConflict extends Error {
   constructor(readonly key: typeof llmErrors.running) {
@@ -35,6 +33,37 @@ const QUEUE_FOR: Record<DraftKind, typeof QUEUES.lessonEnrich | typeof QUEUES.to
   topic_improve: QUEUES.topicImprove,
 };
 
+function releaseStale(db: Database | Tx, kind: DraftKind, where: SQL | undefined) {
+  return db
+    .update(llmDrafts)
+    .set({ status: "failed", error: "stale" })
+    .where(
+      and(
+        where,
+        inArray(llmDrafts.status, ["queued", "running"]),
+        lt(
+          llmDrafts.updatedAt,
+          sql`now() - make_interval(secs => ${staleAfterSeconds(QUEUE_FOR[kind])})`,
+        ),
+      ),
+    )
+    .returning();
+}
+
+// Reads free a draft whose job is gone, so a page polling it stops waiting.
+async function releaseIfStale(
+  db: Database,
+  draft: Pick<typeof llmDrafts.$inferSelect, "id" | "userId" | "kind" | "status">,
+) {
+  if (draft.status !== "queued" && draft.status !== "running") return null;
+  const [released] = await releaseStale(
+    db,
+    draft.kind,
+    and(eq(llmDrafts.userId, draft.userId), eq(llmDrafts.id, draft.id)),
+  );
+  return released ?? null;
+}
+
 export async function startDraft(
   deps: DraftDeps,
   input: {
@@ -53,16 +82,7 @@ export async function startDraft(
     eq(llmDrafts.subjectType, input.subject.type),
     eq(llmDrafts.subjectId, input.subject.id),
   );
-  await tx
-    .update(llmDrafts)
-    .set({ status: "failed", error: "stale" })
-    .where(
-      and(
-        subject,
-        inArray(llmDrafts.status, ["queued", "running"]),
-        lt(llmDrafts.updatedAt, sql`now() - make_interval(secs => ${STALE_DRAFT_MS / 1000})`),
-      ),
-    );
+  await releaseStale(tx, input.kind, subject);
   const [active] = await tx
     .select({ id: llmDrafts.id, status: llmDrafts.status })
     .from(llmDrafts)
@@ -92,7 +112,12 @@ export async function startDraft(
 
 export async function latestDraft(db: Database, userId: string, type: DraftSubject, id: string) {
   const [row] = await db
-    .select({ id: llmDrafts.id, status: llmDrafts.status })
+    .select({
+      id: llmDrafts.id,
+      userId: llmDrafts.userId,
+      kind: llmDrafts.kind,
+      status: llmDrafts.status,
+    })
     .from(llmDrafts)
     .where(
       and(
@@ -104,7 +129,9 @@ export async function latestDraft(db: Database, userId: string, type: DraftSubje
     )
     .orderBy(desc(llmDrafts.createdAt))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const released = await releaseIfStale(db, row);
+  return { id: row.id, status: released?.status ?? row.status };
 }
 
 export async function deleteDrafts(db: Database, userId: string, type: DraftSubject, id: string) {
@@ -124,7 +151,8 @@ export async function findDraft(db: Database, userId: string, id: string) {
     .select()
     .from(llmDrafts)
     .where(and(eq(llmDrafts.userId, userId), eq(llmDrafts.id, id)));
-  return row ?? null;
+  if (!row) return null;
+  return (await releaseIfStale(db, row)) ?? row;
 }
 
 async function currentValues(db: Database, draft: typeof llmDrafts.$inferSelect) {

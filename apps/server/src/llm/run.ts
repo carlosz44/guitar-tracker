@@ -17,6 +17,7 @@ export interface LlmJobDeps {
   settings: LlmSettings;
   defaultTimezone: string;
   requeue?: (draftId: string, waits: number) => Promise<void>;
+  signal?: AbortSignal;
 }
 
 export type Draft = typeof llmDrafts.$inferSelect;
@@ -65,7 +66,7 @@ export type GenerateResult<T> =
 export async function generate<T>(
   deps: LlmJobDeps,
   context: { userId: string; feature: LlmFeature; subject: { type: LlmSubject; id: string } },
-  request: Omit<LlmRequest, "model">,
+  request: Omit<LlmRequest, "model" | "signal">,
   toPayload: (output: unknown) => T | null,
 ): Promise<GenerateResult<T>> {
   const timeZone = await userTimezone(deps.db, context.userId, deps.defaultTimezone);
@@ -86,7 +87,11 @@ export async function generate<T>(
   for (let attempt = 1; attempt <= 2; attempt++) {
     const started = performance.now();
     try {
-      const response = await llm.complete({ ...request, model: deps.settings.model });
+      const response = await llm.complete({
+        ...request,
+        model: deps.settings.model,
+        signal: deps.signal,
+      });
       runId = await recordRun(deps.db, {
         ...context,
         model: deps.settings.model,

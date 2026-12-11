@@ -94,6 +94,14 @@ describe("Mejorar tema", () => {
     expect(unchanged?.description).toBe("Viejo");
   });
 
+  it("gives Claude the job's abort signal, so pg-boss can stop the call at the job's limit", async () => {
+    const { draftId } = await improvedTopic();
+    const { client, requests } = fakeLlm({ output });
+    const { signal } = new AbortController();
+    await runTopicImprove(llmDeps(db, client, { signal }), draftId);
+    expect(requests[0]?.signal).toBe(signal);
+  });
+
   it("AC-12: accepts each field separately, with edits", async () => {
     const { topic, draftId } = await improvedTopic();
     await runTopicImprove(llmDeps(db, fakeLlm({ output }).client), draftId);

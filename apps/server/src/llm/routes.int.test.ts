@@ -6,7 +6,7 @@ import { lessons, llmDrafts, llmRuns, user } from "../db/schema";
 import { bodyOf, createTestApp, TEST_APP_URL } from "../test/app";
 import { useTestDatabase } from "../test/db";
 import { queueDraft } from "../test/llm";
-import { seedLesson, seedQuestion } from "../test/seed";
+import { seedLesson, seedQuestion, seedTopic } from "../test/seed";
 import { createSignedInUser } from "../test/session";
 import { recordRun } from "./usage";
 
@@ -36,6 +36,10 @@ function call(method: string, path: string, body?: unknown, app = enabled.app) {
 }
 
 const drafts = () => db.select().from(llmDrafts);
+const ageDraft = (id: string, minutes: number) =>
+  db.execute(
+    sql`UPDATE llm_drafts SET updated_at = now() - make_interval(secs => ${minutes * 60}) WHERE id = ${id}`,
+  );
 
 describe("starting enrichment", () => {
   it("AC-1: queues a draft and a job, and refuses a second one while it runs", async () => {
@@ -89,7 +93,7 @@ describe("starting enrichment", () => {
     });
   });
 
-  it("frees a subject whose draft has been stuck for over 15 minutes", async () => {
+  it("frees a subject whose draft is still locked a minute past its job's 10-minute limit", async () => {
     const lesson = await seedLesson(db, carlos.userId);
     const stuck = await queueDraft(
       db,
@@ -97,9 +101,9 @@ describe("starting enrichment", () => {
       { type: "lesson", id: lesson.id },
       { status: "running" },
     );
-    await db.execute(
-      sql`UPDATE llm_drafts SET updated_at = now() - interval '16 minutes' WHERE id = ${stuck.id}`,
-    );
+    await ageDraft(stuck.id, 10.5);
+    expect((await call("POST", `/lessons/${lesson.id}/enrich`, {})).status).toBe(409);
+    await ageDraft(stuck.id, 11.5);
     expect((await call("POST", `/lessons/${lesson.id}/enrich`, {})).status).toBe(202);
     expect((await drafts()).find((row) => row.id === stuck.id)).toMatchObject({
       status: "failed",
@@ -225,6 +229,31 @@ describe("drafts", () => {
         status: "final",
         questions: [{ id: question.id, text: "¿Digitación?", status: "open" }],
       },
+    });
+  });
+
+  it("reading a draft locked a minute past its job's limit marks it failed, so the page stops waiting", async () => {
+    const topic = await seedTopic(db, carlos.userId);
+    const running = await queueDraft(
+      db,
+      carlos.userId,
+      { type: "topic", id: topic.id },
+      { status: "running" },
+    );
+    await ageDraft(running.id, 5.5);
+    expect((await bodyOf(call("GET", `/drafts/${running.id}`))).draft.status).toBe("running");
+    await ageDraft(running.id, 6.5);
+    expect((await bodyOf(call("GET", `/drafts/${running.id}`))).draft).toMatchObject({
+      status: "failed",
+      error: "stale",
+    });
+
+    const lesson = await seedLesson(db, carlos.userId);
+    const queued = await queueDraft(db, carlos.userId, { type: "lesson", id: lesson.id });
+    await ageDraft(queued.id, 11.5);
+    expect((await bodyOf(call("GET", `/lessons/${lesson.id}`))).draft).toEqual({
+      id: queued.id,
+      status: "failed",
     });
   });
 
