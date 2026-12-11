@@ -1,8 +1,15 @@
 import { Readable } from "node:stream";
+import { type Clock, systemClock } from "../clock";
 import type { ObjectStorage } from "../storage/r2";
 
-export function memoryStorage() {
-  const objects = new Map<string, Buffer>();
+export function memoryStorage(clock: Clock = systemClock) {
+  const modified = new Map<string, Date>();
+  const objects = new (class extends Map<string, Buffer> {
+    override set(key: string, body: Buffer) {
+      modified.set(key, clock.now());
+      return super.set(key, body);
+    }
+  })();
   const state = { failUploads: false, failDeletes: false, failDeletesFor: new Set<string>() };
 
   const storage: ObjectStorage = {
@@ -19,7 +26,11 @@ export function memoryStorage() {
     async list(prefix) {
       return [...objects.entries()]
         .filter(([key]) => key.startsWith(prefix))
-        .map(([key, body]) => ({ key, size: body.length }));
+        .map(([key, body]) => ({
+          key,
+          size: body.length,
+          lastModified: modified.get(key) ?? clock.now(),
+        }));
     },
     async getStream(key) {
       const object = objects.get(key);

@@ -11,18 +11,26 @@ import { memoryStorage } from "../test/memory-storage";
 import { seedFile, seedLesson } from "../test/seed";
 import { createSignedInUser } from "../test/session";
 import { type Boss, createBoss, QUEUES } from "./boss";
-import { cleanupStaleUploads, extractFile, type FileJobDeps, registerFileJobs } from "./file-jobs";
+import {
+  cleanupOrphanObjects,
+  cleanupStaleUploads,
+  extractFile,
+  type FileJobDeps,
+  registerFileJobs,
+} from "./file-jobs";
 
 const { db, truncateAll } = useTestDatabase();
 const { auth } = createTestApp({ db });
-const memory = memoryStorage();
-const clock = fakeClock("2026-10-01T15:00:00Z");
+const START = "2026-10-01T15:00:00Z";
+const clock = fakeClock(START);
+const memory = memoryStorage(clock);
 const deps: FileJobDeps = { db, storage: memory.storage, clock, logger: silentLogger };
 
 let userId: string;
 let lessonId: string;
 beforeEach(async () => {
   await truncateAll();
+  clock.set(START);
   memory.objects.clear();
   memory.state.failDeletes = false;
   userId = (await createSignedInUser(db, auth)).userId;
@@ -172,6 +180,30 @@ describe("file.cleanup-stale", () => {
     expect(await cleanupStaleUploads(deps)).toBe(0);
     expect(await db.select().from(lessonFiles)).toHaveLength(1);
   });
+
+  it("deletes lesson file objects that no row names once they are a week old", async () => {
+    const named = await storedFile("named.pdf", "pdf", new Uint8Array([1]));
+    const backup = "db-backups/guitartracker-2026-10-01.dump";
+    memory.objects.set(backup, Buffer.from("dump"));
+    memory.objects.set("lesson-files/deleted/old-a.pdf", Buffer.from("a"));
+    clock.set("2026-10-08T14:00:00Z");
+    memory.objects.set("lesson-files/deleted/new-b.pdf", Buffer.from("b"));
+    expect(await cleanupOrphanObjects(deps)).toBe(0);
+
+    clock.set("2026-10-08T15:01:00Z");
+    expect(await cleanupOrphanObjects(deps)).toBe(1);
+    expect([...memory.objects.keys()].sort()).toEqual(
+      [named.r2Key, backup, "lesson-files/deleted/new-b.pdf"].sort(),
+    );
+  });
+
+  it("keeps an orphan object whose delete fails, to retry next hour", async () => {
+    memory.objects.set("lesson-files/deleted/old-a.pdf", Buffer.from("a"));
+    clock.set("2026-10-09T15:00:00Z");
+    memory.state.failDeletes = true;
+    expect(await cleanupOrphanObjects(deps)).toBe(0);
+    expect(memory.objects.has("lesson-files/deleted/old-a.pdf")).toBe(true);
+  });
 });
 
 describe("worker wiring", () => {
@@ -186,6 +218,17 @@ describe("worker wiring", () => {
   it("schedules the hourly cleanup", async () => {
     expect(await boss.getSchedule(QUEUES.fileCleanup)).toMatchObject({ cron: "17 * * * *" });
   });
+
+  it("the hourly cleanup also deletes orphan objects", async () => {
+    memory.objects.set("lesson-files/deleted/old-a.pdf", Buffer.from("a"));
+    clock.set("2026-10-09T15:00:00Z");
+    await boss.send(QUEUES.fileCleanup, null);
+    const deadline = Date.now() + 30_000;
+    while (memory.objects.size > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    expect(memory.objects.size).toBe(0);
+  }, 40_000);
 
   it("AC-6: a queued job is extracted within the minute", async () => {
     const file = await storedFile("triadas.gp", "guitar_pro", guitarProFixture());

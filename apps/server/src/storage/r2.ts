@@ -17,6 +17,7 @@ const PART_SIZE_BYTES = 5 * 1024 * 1024;
 export interface StoredObject {
   key: string;
   size: number;
+  lastModified: Date;
 }
 
 export interface ObjectStorage {
@@ -113,7 +114,12 @@ export function createR2Storage(config: R2Config, client = createR2Client(config
           new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken }),
         );
         for (const item of page.Contents ?? []) {
-          if (item.Key) objects.push({ key: item.Key, size: item.Size ?? 0 });
+          if (!item.Key) continue;
+          objects.push({
+            key: item.Key,
+            size: item.Size ?? 0,
+            lastModified: item.LastModified ?? new Date(),
+          });
         }
         ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
       } while (ContinuationToken);

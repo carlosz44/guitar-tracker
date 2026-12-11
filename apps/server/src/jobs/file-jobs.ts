@@ -7,11 +7,14 @@ import { lessonFiles } from "../db/schema";
 import type { ParseInput, ParseResult } from "../files/parse/types";
 import { runParser } from "../files/run-parser";
 import type { Logger } from "../logger";
+import { lessonFilesPrefix } from "../storage/keys";
 import type { ObjectStorage } from "../storage/r2";
 import { type Boss, ensureQueue, QUEUES } from "./boss";
 
 export const CLEANUP_CRON = "17 * * * *";
 export const STALE_UPLOAD_MS = 60 * 60 * 1000;
+// A week, so after a restore from backup the files uploaded since can still be recovered.
+const ORPHAN_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface FileJobDeps {
   db: Database;
@@ -106,6 +109,27 @@ export async function cleanupStaleUploads(deps: FileJobDeps) {
   return deleted;
 }
 
+export async function cleanupOrphanObjects(deps: FileJobDeps) {
+  const cutoff = deps.clock.now().getTime() - ORPHAN_GRACE_MS;
+  const objects = await deps.storage.list(lessonFilesPrefix);
+  const rows = await deps.db.select({ key: lessonFiles.r2Key }).from(lessonFiles);
+  const named = new Set(rows.map((row) => row.key));
+  let deleted = 0;
+  let failed = 0;
+  for (const object of objects) {
+    if (named.has(object.key) || object.lastModified.getTime() >= cutoff) continue;
+    try {
+      await deps.storage.delete(object.key);
+      deleted += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  if (failed > 0) deps.logger.warn({ failed }, "orphan objects: storage delete failed, will retry");
+  if (deleted > 0) deps.logger.info({ deleted }, "orphan objects removed");
+  return deleted;
+}
+
 export async function registerFileJobs(boss: Boss, deps: FileJobDeps) {
   await ensureQueue(boss, QUEUES.fileExtract);
   await ensureQueue(boss, QUEUES.fileCleanup);
@@ -119,5 +143,6 @@ export async function registerFileJobs(boss: Boss, deps: FileJobDeps) {
   await boss.schedule(QUEUES.fileCleanup, CLEANUP_CRON, null, { tz: "UTC", missed: "skip" });
   await boss.work(QUEUES.fileCleanup, async () => {
     await cleanupStaleUploads(deps);
+    await cleanupOrphanObjects(deps);
   });
 }

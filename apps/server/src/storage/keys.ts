@@ -11,8 +11,10 @@ export function backupKeyDate(key: string): string | null {
   return BACKUP_KEY.exec(key)?.[1] ?? null;
 }
 
+export const lessonFilesPrefix = "lesson-files/";
+
 export function lessonFileKey(lessonId: string, fileId: string, originalName: string) {
-  return `lesson-files/${lessonId}/${fileId}-${safeFileName(originalName)}`;
+  return `${lessonFilesPrefix}${lessonId}/${fileId}-${safeFileName(originalName)}`;
 }
 
 const MAX_NAME_LENGTH = 100;

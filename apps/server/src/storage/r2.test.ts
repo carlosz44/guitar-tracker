@@ -67,14 +67,14 @@ describe("object operations", () => {
         expect(url.searchParams.get("prefix")).toBe("db-backups/");
         const token = url.searchParams.get("continuation-token");
         const body = token
-          ? `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>db-backups/b</Key><Size>2</Size></Contents></ListBucketResult>`
-          : `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken><Contents><Key>db-backups/a</Key><Size>1</Size></Contents></ListBucketResult>`;
+          ? `<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>db-backups/b</Key><LastModified>2026-10-02T03:30:00.000Z</LastModified><Size>2</Size></Contents></ListBucketResult>`
+          : `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken><Contents><Key>db-backups/a</Key><LastModified>2026-10-01T03:30:00.000Z</LastModified><Size>1</Size></Contents></ListBucketResult>`;
         return new HttpResponse(body, { headers: { "content-type": "application/xml" } });
       }),
     );
     expect(await storage.list("db-backups/")).toEqual([
-      { key: "db-backups/a", size: 1 },
-      { key: "db-backups/b", size: 2 },
+      { key: "db-backups/a", size: 1, lastModified: new Date("2026-10-01T03:30:00.000Z") },
+      { key: "db-backups/b", size: 2, lastModified: new Date("2026-10-02T03:30:00.000Z") },
     ]);
   });
 
