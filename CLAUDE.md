@@ -39,6 +39,7 @@ Setup: Node 24 (`nvm use`), pnpm via corepack (`corepack enable`), Docker runnin
 - **API.** Hono routes under `/api`, called from the web through the typed Hono RPC client (`hc`). No hand-written fetch wrappers.
 - **Ownership.** Every table with user data has `user_id`, even though there's one user, and every query filters by it. System tables (`worker_heartbeat`, `backup_runs`) are the exception (D-15).
 - **Migrations.** Only through drizzle-kit. Never edit a migration that has already been deployed.
+- **UI.** One dark theme (D-17) and one accent color, the `brand` token. No gradients. Base text is 16 px and touch targets are at least 44 px.
 - **Dependencies.** List any new dependency in the plan with a one-line reason. Prefer what `guitar-tracker-architecture.md` already lists.
 
 ## Guardrails
