@@ -270,11 +270,13 @@ export function createPlanService(deps: PlanDeps) {
         }
         const days = await planDaysWithItems(tx, plan.id);
         const topics = await plannerTopics(tx, userId);
+        // An archived topic stays valid where the plan already has it, so its blocks can still move.
+        const planned = days.flatMap((day) => day.items.flatMap((item) => item.topicId ?? []));
         const result = validatePlanDays(
           input,
           {
             targets: new Map(days.map((day) => [day.date, day.targetMinutes])),
-            topicIds: new Set(topics.map((topic) => topic.id)),
+            topicIds: new Set([...topics.map((topic) => topic.id), ...planned]),
           },
           { requireTotals: false },
         );

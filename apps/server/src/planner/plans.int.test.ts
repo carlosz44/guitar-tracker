@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fakeClock } from "../clock";
-import { practiceSessions, userSettings, weeklyPlans } from "../db/schema";
+import { practiceSessions, topics as topicTable, userSettings, weeklyPlans } from "../db/schema";
 import { bodyOf, createTestApp, TEST_APP_URL } from "../test/app";
 import { useTestDatabase } from "../test/db";
 import { linkTopic, seedLesson, seedSession, seedTopic } from "../test/seed";
@@ -203,6 +203,34 @@ describe("editing", () => {
     const days = (await bodyOf(response)).plan.days as Day[];
     expect(plain(days[0] as Day)).toEqual(edited);
     expect(days[1]?.items.reduce((sum, item) => sum + item.minutes, 0)).toBe(second.targetMinutes);
+  });
+
+  it("keeps an archived topic editable where the plan already has it, and regenerating drops it", async () => {
+    await seedTopics(5);
+    const plan = await build();
+    const [first, second] = plan.days as [Day, Day];
+    const archivedId = topicIds(first)[0] as string;
+    await db.update(topicTable).set({ status: "archived" }).where(eq(topicTable.id, archivedId));
+
+    const longer = plain(first).map((item) =>
+      item.topicId === archivedId ? { ...item, minutes: item.minutes + 5 } : item,
+    );
+    const put = (days: { date: string; items: unknown[] }[]) =>
+      call("PUT", `/plans/${plan.id}/days`, { days });
+    expect((await put([{ date: first.date, items: longer }])).status).toBe(200);
+    const block = longer.find((item) => item.topicId === archivedId);
+    const moved = await put([
+      { date: first.date, items: longer.filter((item) => item.topicId !== archivedId) },
+      {
+        date: second.date,
+        items: [...plain(second).filter((item) => item.topicId !== archivedId), block],
+      },
+    ]);
+    expect(moved.status).toBe(200);
+
+    const response = await call("POST", `/plans/${plan.id}/regenerate`);
+    const days = (await bodyOf(response)).plan.days as Day[];
+    expect(days.flatMap(topicIds)).not.toContain(archivedId);
   });
 
   it("locks editing while Claude adjusts the plan", async () => {
