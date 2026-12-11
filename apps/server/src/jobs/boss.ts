@@ -55,7 +55,7 @@ export interface JobData {
   [QUEUES.fileExtract]: { fileId: string };
   [QUEUES.lessonEnrich]: { draftId: string; waits?: number };
   [QUEUES.topicImprove]: { draftId: string };
-  [QUEUES.weeklyPlan]: { planId: string; dates: string[] };
+  [QUEUES.weeklyPlan]: { planId: string; dates: string[]; jobId: string };
 }
 
 export interface JobQueue {

@@ -1,6 +1,7 @@
 import type { LlmClient, LlmRequest, LlmResponse } from "../llm/client";
 
-type Reply = Partial<LlmResponse> | Error | ((request: LlmRequest) => Partial<LlmResponse> | Error);
+type Answer = Partial<LlmResponse> | Error;
+type Reply = Answer | ((request: LlmRequest) => Answer | Promise<Answer>);
 
 export function fakeLlm(...replies: Reply[]) {
   const requests: LlmRequest[] = [];
@@ -8,7 +9,7 @@ export function fakeLlm(...replies: Reply[]) {
     async complete(request) {
       requests.push(request);
       const next = replies.length > 1 ? replies.shift() : replies[0];
-      const reply = typeof next === "function" ? next(request) : next;
+      const reply = typeof next === "function" ? await next(request) : next;
       if (reply instanceof Error) throw reply;
       return {
         output: null,

@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { fakeClock } from "../clock";
 import { llmRuns, weeklyPlans } from "../db/schema";
+import { LlmCallError } from "../llm/client";
 import { recordRun } from "../llm/usage";
 import { bodyOf, createTestApp, TEST_APP_URL } from "../test/app";
 import { useTestDatabase } from "../test/db";
@@ -9,7 +10,7 @@ import { fakeLlm } from "../test/fake-llm";
 import { llmDeps } from "../test/llm";
 import { linkTopic, seedLesson, seedTopic } from "../test/seed";
 import { createSignedInUser } from "../test/session";
-import { runWeeklyPlan } from "./weekly-plan-job";
+import { runWeeklyPlan, type WeeklyPlanJob } from "./weekly-plan-job";
 
 const { db, truncateAll } = useTestDatabase();
 const clock = fakeClock("2026-10-01T15:00:00Z");
@@ -33,6 +34,8 @@ interface Day {
   focusNote: string;
   items: { topicId: string | null; label: string | null; minutes: number }[];
 }
+
+const lastJob = () => enabled.jobs.sent.at(-1)?.data as WeeklyPlanJob;
 
 async function build(app = enabled.app) {
   const topics = await Promise.all(
@@ -75,6 +78,15 @@ const view = async (id: string) =>
     llmError: string | null;
   };
 
+async function requeue(planId: string) {
+  await db
+    .update(weeklyPlans)
+    .set({ llmStatus: "failed", llmError: "stale" })
+    .where(eq(weeklyPlans.id, planId));
+  expect((await call("POST", `/plans/${planId}/regenerate`)).status).toBe(200);
+  return lastJob();
+}
+
 describe("Claude's weekly plan", () => {
   it("AC-4: queues Claude after building, then applies a valid plan with notes", async () => {
     const { plan } = await build();
@@ -82,16 +94,16 @@ describe("Claude's weekly plan", () => {
     expect(enabled.jobs.sent).toEqual([
       {
         name: "llm.weekly-plan",
-        data: { planId: plan.id, dates: plan.days.map((day) => day.date) },
+        data: {
+          planId: plan.id,
+          dates: plan.days.map((day) => day.date),
+          jobId: (await planRow(plan.id))?.llmJobId,
+        },
       },
     ]);
     const adjusted = output(plan.days);
     const { client, requests } = fakeLlm({ output: adjusted });
-    await runWeeklyPlan(
-      llmDeps(db, client, { clock }),
-      plan.id,
-      plan.days.map((day) => day.date),
-    );
+    await runWeeklyPlan(llmDeps(db, client, { clock }), lastJob());
 
     const text = requests[0]?.content
       .map((block) => (block.type === "text" ? block.text : ""))
@@ -125,11 +137,7 @@ describe("Claude's weekly plan", () => {
       carlos = await createSignedInUser(db, enabled.auth);
       const { plan } = await build();
       const { client, requests } = fakeLlm({ output: output(plan.days, change) });
-      await runWeeklyPlan(
-        llmDeps(db, client, { clock }),
-        plan.id,
-        plan.days.map((day) => day.date),
-      );
+      await runWeeklyPlan(llmDeps(db, client, { clock }), lastJob());
       expect(requests).toHaveLength(2);
       const after = await view(plan.id);
       expect(after).toMatchObject({ llmStatus: "rejected", llmError: "invalid_output" });
@@ -143,14 +151,47 @@ describe("Claude's weekly plan", () => {
 
   it("only touches the regenerated days", async () => {
     const { plan } = await build();
-    await db.update(weeklyPlans).set({ llmStatus: "queued" }).where(eq(weeklyPlans.id, plan.id));
     const day = plan.days[2] as Day;
     const { client } = fakeLlm({ output: output(plan.days) });
-    await runWeeklyPlan(llmDeps(db, client, { clock }), plan.id, [day.date]);
+    await runWeeklyPlan(llmDeps(db, client, { clock }), { ...lastJob(), dates: [day.date] });
     const after = await view(plan.id);
     expect(after.days[2]?.focusNote).toBe("Foco del día 3");
     expect(after.days[0]?.focusNote).toBe("");
     expect(after.weekNote).toBe("");
+  });
+
+  it("a job whose plan was queued again never starts", async () => {
+    const { plan } = await build();
+    const first = lastJob();
+    const second = await requeue(plan.id);
+    const { client, requests } = fakeLlm({ output: output(plan.days) });
+    await runWeeklyPlan(llmDeps(db, client, { clock }), first);
+    expect(requests).toHaveLength(0);
+    expect(await planRow(plan.id)).toMatchObject({ llmStatus: "queued", llmJobId: second.jobId });
+  });
+
+  it("a job whose plan was queued again while Claude answered writes nothing, success or failure", async () => {
+    for (const outcome of ["answer", "error"] as const) {
+      await truncateAll();
+      enabled.jobs.sent.length = 0;
+      carlos = await createSignedInUser(db, enabled.auth);
+      const { plan } = await build();
+      const first = lastJob();
+      let second: WeeklyPlanJob | undefined;
+      const { client } = fakeLlm(async () => {
+        second = await requeue(plan.id);
+        return outcome === "answer"
+          ? { output: output(plan.days) }
+          : new LlmCallError("rate_limited");
+      });
+      await runWeeklyPlan(llmDeps(db, client, { clock }), first);
+      expect(await planRow(plan.id)).toMatchObject({
+        llmStatus: "queued",
+        llmJobId: second?.jobId,
+        source: "rules",
+      });
+      expect((await view(plan.id)).days[0]?.focusNote).toBe("");
+    }
   });
 
   it("AC-5: without Claude the rule-based plan is kept with no notes, saying why", async () => {

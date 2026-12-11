@@ -35,6 +35,7 @@ export const weeklyPlans = pgTable(
     llmStatus: text().$type<(typeof PLAN_LLM_STATUSES)[number]>().notNull().default("skipped"),
     llmError: text(),
     llmRunId: uuid().references(() => llmRuns.id, { onDelete: "set null" }),
+    llmJobId: uuid(),
     ...timestamps,
   },
   (table) => [

@@ -1,0 +1,1 @@
+ALTER TABLE "weekly_plans" ADD COLUMN "llm_job_id" uuid;

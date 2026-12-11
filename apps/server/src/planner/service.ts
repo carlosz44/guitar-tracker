@@ -128,11 +128,12 @@ export function createPlanService(deps: PlanDeps) {
         .where(eq(weeklyPlans.id, plan.id));
       return null;
     }
+    const jobId = uuidv7();
     await tx
       .update(weeklyPlans)
-      .set({ llmStatus: "queued", llmError: null })
+      .set({ llmStatus: "queued", llmError: null, llmJobId: jobId })
       .where(eq(weeklyPlans.id, plan.id));
-    return () => deps.queue.send(QUEUES.weeklyPlan, { planId: plan.id, dates });
+    return () => deps.queue.send(QUEUES.weeklyPlan, { planId: plan.id, dates, jobId });
   }
 
   async function rebuild(

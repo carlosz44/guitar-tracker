@@ -1,9 +1,8 @@
-import { eq } from "drizzle-orm";
 import { weeklyPlans } from "../db/schema";
 import { FILE_WAIT_SECONDS, runLessonEnrichment } from "../llm/lesson-enrichment";
 import { finishDraft, type LlmJobDeps } from "../llm/run";
 import { runTopicImprove } from "../llm/topic-improve";
-import { runWeeklyPlan } from "../planner/weekly-plan-job";
+import { ownedBy, runWeeklyPlan, type WeeklyPlanJob } from "../planner/weekly-plan-job";
 import { type Boss, ensureQueue, QUEUES } from "./boss";
 
 async function guarded(deps: LlmJobDeps, draftId: string, run: () => Promise<void>) {
@@ -40,19 +39,19 @@ export async function registerLlmJobs(boss: Boss, baseDeps: LlmJobDeps) {
     },
   );
   await ensureQueue(boss, QUEUES.weeklyPlan);
-  await boss.work<{ planId: string; dates: string[] }>(
+  await boss.work<WeeklyPlanJob>(
     QUEUES.weeklyPlan,
     { pollingIntervalSeconds: 2 },
     async ([job]) => {
       if (!job) return;
       try {
-        await runWeeklyPlan(deps, job.data.planId, job.data.dates);
+        await runWeeklyPlan(deps, job.data);
       } catch (error) {
         deps.logger.error({ err: error, planId: job.data.planId }, "weekly plan job failed");
         await deps.db
           .update(weeklyPlans)
           .set({ llmStatus: "failed", llmError: "internal" })
-          .where(eq(weeklyPlans.id, job.data.planId));
+          .where(ownedBy(job.data, "running"));
       }
     },
   );
