@@ -5,6 +5,11 @@ on:
   push:
     branches-ignore: [main]
   workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -16,6 +21,9 @@ jobs:
     services:
       postgres:
         image: postgres:19-alpine
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_DB: guitartracker
           POSTGRES_USER: guitartracker
@@ -56,6 +64,9 @@ jobs:
     services:
       postgres:
         image: postgres:19-alpine
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_DB: guitartracker
           POSTGRES_USER: guitartracker
