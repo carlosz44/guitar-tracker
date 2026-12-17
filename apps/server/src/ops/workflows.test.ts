@@ -97,8 +97,8 @@ describe("workflows", () => {
 
   it("passes CI only the Docker Hub secrets its Postgres services pull with", () => {
     expect(job(deploy, "test").secrets).toEqual({
-      DOCKERHUB_USERNAME: "${{ secrets.DOCKERHUB_USERNAME }}",
-      DOCKERHUB_TOKEN: "${{ secrets.DOCKERHUB_TOKEN }}",
+      DOCKERHUB_USERNAME: `\${{ secrets.DOCKERHUB_USERNAME }}`,
+      DOCKERHUB_TOKEN: `\${{ secrets.DOCKERHUB_TOKEN }}`,
     });
   });
 
