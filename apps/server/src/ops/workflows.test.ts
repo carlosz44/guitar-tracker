@@ -83,6 +83,8 @@ describe("workflows", () => {
       "DEPLOY_HOST",
       "DEPLOY_KNOWN_HOSTS",
       "DEPLOY_SSH_KEY",
+      "DOCKERHUB_TOKEN",
+      "DOCKERHUB_USERNAME",
       "ENV_FILE",
       "TS_AUDIENCE",
       "TS_CLIENT_ID",
@@ -91,6 +93,13 @@ describe("workflows", () => {
     for (const name of names) {
       expect(deployJob.secrets?.[name]).toBe(`\${{ secrets.${name} }}`);
     }
+  });
+
+  it("passes CI only the Docker Hub secrets its Postgres services pull with", () => {
+    expect(job(deploy, "test").secrets).toEqual({
+      DOCKERHUB_USERNAME: `\${{ secrets.DOCKERHUB_USERNAME }}`,
+      DOCKERHUB_TOKEN: `\${{ secrets.DOCKERHUB_TOKEN }}`,
+    });
   });
 
   it("scopes tokens: the deploy job may push packages and request an OIDC token for the tailnet", () => {
